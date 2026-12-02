@@ -1,0 +1,9 @@
+# Build output of the range: compiled fixtures, staged jars, logs.
+/target/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,55 @@
+name: Isolation range
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The range tests the agent in weaver-girl, so run it when that repository changes too.
+  repository_dispatch:
+    types: [weaver-girl-updated]
+
+jobs:
+  range:
+    name: Range (JDK ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "21"]
+    steps:
+      - uses: actions/checkout@v7
+
+      # Build the agent under test from weaver-girl's main until the release jar is resolvable.
+      - uses: actions/checkout@v7
+        with:
+          repository: weaver-girl/weaver-girl
+          path: .core
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: temurin
+          cache: maven
+
+      - name: Build the agent under test
+        working-directory: .core
+        run: |
+          ./mvnw -B --no-transfer-progress package -DskipTests \
+            -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
+            -pl weaver-girl-agent,weaver-girl-api -am
+
+      # The fixtures are Java 8 bytecode; one JDK builds the agent, every matrix JDK runs the range.
+      - uses: actions/setup-java@v6
+        with:
+          java-version: ${{ matrix.java }}
+          distribution: temurin
+
+      - name: Run the range
+        run: scripts/run-range.sh
+        env:
+          WEAVER_GIRL_AGENT:
+            ${{ github.workspace }}/.core/weaver-girl-agent/target/weaver-girl-agent-1.0.0-SNAPSHOT.jar
+          WEAVER_GIRL_API:
+            ${{ github.workspace }}/.core/weaver-girl-api/target/weaver-girl-api-1.0.0-SNAPSHOT.jar

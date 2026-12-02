@@ -1,0 +1,12 @@
+agent: /home/cc11001100/github/weaver-girl/weaver-girl-isolation-range/../weaver-girl/weaver-girl-agent/target/weaver-girl-agent-1.0.0-SNAPSHOT.jar
+api:   /home/cc11001100/github/weaver-girl/weaver-girl-isolation-range/../weaver-girl/weaver-girl-api/target/weaver-girl-api-1.0.0-SNAPSHOT.jar
+== 0. the application the products observe ==
+== 1. two products, each shipping a different clash.Marker ==
+== 2. twenty products, each vendoring sharedlib.Thing (v1..v20) ==
+== 3. a product that does not export leaves another's vendor copy alone ==
+== 4. a plugin bundling weavergirl.core.* is refused ==
+== 5. a plugin missing a third-party dependency names the class and the fix ==
+== 6. an explicit plugins= directory loads each plugin once ==
+== 7. lib/<plugin>/ supplies the dependency the build did not bundle ==
+
+isolation range ok: every scenario held (logs under /home/cc11001100/github/weaver-girl/weaver-girl-isolation-range/target/range)
