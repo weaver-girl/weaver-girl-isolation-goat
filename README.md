@@ -1,6 +1,12 @@
-# weaver-girl-isolation-range
+# weaver-girl-isolation-goat
 
-An adversarial class-loader range for [weaver-girl](https://github.com/weaver-girl/weaver-girl).
+An adversarial class-loader **GOAT** (greatest-of-all-tests) for
+[weaver-girl](https://github.com/weaver-girl/weaver-girl).
+
+The name borrows Test262's *goat*: a test written against a distinctive, adversarial input so the
+result is unmistakable — if the engine's policy is right, the input is handled one way; if it is
+wrong, the run visibly breaks. Here each scenario is a deliberately colliding product that a broken
+loader policy cannot pass, and a green run is evidence the contract actually held.
 
 weaver-girl is a Hook base for APM/IAST products: an agent is attached (`-javaagent`) into an
 application, and each product ships as a plugin jar with its own isolated `PluginClassLoader`. The
@@ -56,7 +62,7 @@ evidence/                 # checked-in run transcripts (see below)
 ## Evidence
 
 `evidence/` holds a transcript of a passing run (the agent jar's path and each scenario's key log
-lines), so a reader can see the contract held without running the range themselves. Regenerate it
+lines), so a reader can see the contract held without running the GOAT themselves. Regenerate it
 after a loader change.
 
 ## Related

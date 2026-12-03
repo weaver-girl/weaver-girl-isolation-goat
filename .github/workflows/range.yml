@@ -1,17 +1,17 @@
-name: Isolation range
+name: Isolation GOAT
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # The range tests the agent in weaver-girl, so run it when that repository changes too.
+  # The GOAT tests the agent in weaver-girl, so run it when that repository changes too.
   repository_dispatch:
     types: [weaver-girl-updated]
 
 jobs:
   range:
-    name: Range (JDK ${{ matrix.java }})
+    name: GOAT (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -40,13 +40,13 @@ jobs:
             -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
             -pl weaver-girl-agent,weaver-girl-api -am
 
-      # The fixtures are Java 8 bytecode; one JDK builds the agent, every matrix JDK runs the range.
+      # The fixtures are Java 8 bytecode; one JDK builds the agent, every matrix JDK runs the GOAT.
       - uses: actions/setup-java@v6
         with:
           java-version: ${{ matrix.java }}
           distribution: temurin
 
-      - name: Run the range
+      - name: Run the GOAT
         run: scripts/run-range.sh
         env:
           WEAVER_GIRL_AGENT:

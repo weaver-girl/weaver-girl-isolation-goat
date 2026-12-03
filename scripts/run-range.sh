@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Class-loader isolation range for weaver-girl.
+# Class-loader isolation GOAT (greatest-of-all-tests) for weaver-girl.
 #
 # Builds real colliding plugin products and runs them under the packaged agent, then asserts the
 # isolation contract holds. This is the adversarial form of the unit tests: the unit suite proves a
@@ -201,4 +201,4 @@ if [ "$FAIL" -ne 0 ]; then
   echo "ISOLATION RANGE FAILED (logs under $WORK)" >&2
   exit 1
 fi
-echo "isolation range ok: every scenario held (logs under $WORK)"
+echo "isolation GOAT ok: every scenario held (logs under $WORK)"
