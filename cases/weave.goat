@@ -1,0 +1,146 @@
+# Weaving: one or more plugins' interceptors fire on the application's classes.
+
+@case weave-before-advice
+F $CASE/p/P.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-before"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|   r.register(intercept("app.Target").method("ping")
+|     .before(inv -> System.out.println("[w-before] fired before")).build());
+| }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/w.jar $CASE/c ap.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [w-before] fired before
+@expect contains APP ping=1
+
+@case weave-after-advice
+F $CASE/p/P.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-after"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|   r.register(intercept("app.Target").method("ping")
+|     .after(inv -> System.out.println("[w-after] fired after")).build());
+| }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/w.jar $CASE/c ap.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [w-after] fired after
+@expect contains APP ping=1
+
+@case weave-exception-advice
+F $CASE/p/P.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-exception"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|   r.register(intercept("app.Boom").method("run")
+|     .onException(inv -> System.out.println("[w-exception] fired onException")).build());
+| }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/w.jar $CASE/c ap.P
+X plugins=$CASE/plugins $classes app.Boom
+@expect contains [w-exception] fired onException
+
+@case three-plugins-same-method-order
+F $CASE/p1/A.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class A extends AbstractPlugin {
+|   public String name() { return "ordA"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[ordA] order")).priority(1).build());
+|   }
+| }
+C $CASE/c1 $CASE/p1/A.java
+J $CASE/plugins/A.jar $CASE/c1 ap.A
+F $CASE/p2/B.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class B extends AbstractPlugin {
+|   public String name() { return "ordB"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[ordB] order")).priority(2).build());
+|   }
+| }
+C $CASE/c2 $CASE/p2/B.java
+J $CASE/plugins/B.jar $CASE/c2 ap.B
+F $CASE/p3/C.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class C extends AbstractPlugin {
+|   public String name() { return "ordC"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[ordC] order")).priority(3).build());
+|   }
+| }
+C $CASE/c3 $CASE/p3/C.java
+J $CASE/plugins/C.jar $CASE/c3 ap.C
+X plugins=$CASE/plugins $classes app.OrderInvoker
+@expect contains [ordA] order
+@expect contains [ordB] order
+@expect contains [ordC] order
+
+@case one-plugin-two-named-definitions
+F $CASE/p/P.java
+| package ap;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "twodef"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").name("d1")
+|       .before(inv -> System.out.println("[twodef] one")).build());
+|     r.register(intercept("app.Target").method("ping").name("d2")
+|       .before(inv -> System.out.println("[twodef] two")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/td.jar $CASE/c ap.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [twodef] one
+@expect contains [twodef] two
+@expect eq $(grep -o '\[twodef\]' case.log | wc -l) = 2
+
+@case weave-vendored-twin-and-app-twin
+F $CASE/p/Twin.java
+| package twin;
+| public class Twin { public String impl(){ return "VENDOR"; } public int value(){ return 2; } }
+F $CASE/p/P.java
+|   package tp;
+|   import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+|   import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+|   import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|   public class P extends AbstractPlugin {
+|     public String name() { return "twin-v"; }
+|     public void init(PluginContext c){ Thread t = new Thread(() -> { try { Thread.sleep(1200); } catch (InterruptedException e) { return; } System.out.println("[twin-v] private=" + new twin.Twin().impl()); }, "t"); t.setDaemon(true); t.start(); }
+| public void registerInterceptors(InterceptorRegistry r){ r.register(intercept("twin.Twin").method("value").before(inv -> System.out.println("[twin-v] weave " + inv.getTargetClass().getClassLoader().getClass().getSimpleName())).build()); }
+|   }
+C $CASE/c $CASE/p/Twin.java $CASE/p/P.java
+J $CASE/plugins/twin.jar $CASE/c tp.P
+X plugins=$CASE/plugins $classes twin.Drive
+@expect contains APP twin=APP value=99
+@expect contains [twin-v] private=VENDOR
+@expect contains APP twin=APP value=99
+@expect eq $(grep -c "\[twin-v\] weave" case.log) = 2
+

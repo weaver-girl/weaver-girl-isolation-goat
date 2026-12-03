@@ -1,0 +1,300 @@
+# Dependency, export and lib/ resolution cases.
+
+@case export-grants-interface-to-dependent
+F $CASE/prod/p/Prod.java
+| package prod;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "clock-prod"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) {
+|     System.out.println("PROD Clock loader=" + clock.Clock.class.getClassLoader().getClass().getSimpleName()
+|         + "@" + System.identityHashCode(clock.Clock.class.getClassLoader()));
+|   }
+| }
+| class ClockImpl {}
+F $CASE/prod/clock/Clock.java
+| package clock;
+| public interface Clock { long now(); }
+F $CASE/cons/p/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "clock-cons"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) {
+|     System.out.println("CONS sees " + clock.Clock.class.getName() + " loader="
+|         + clock.Clock.class.getClassLoader().getClass().getSimpleName()
+|         + "@" + System.identityHashCode(clock.Clock.class.getClassLoader()));
+|   }
+| }
+F $CASE/cons/clock/Clock.java
+| package clock;
+| public interface Clock { long now(); }
+C $CASE/cp $CASE/prod/clock/Clock.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/clock/Clock.java $CASE/cons/p/Cons.java
+J $CASE/plugins/prod.jar $CASE/cp prod.Prod
+P
+| plugin.name=clock-prod
+| plugin.version=1.0.0
+| plugin.exports=clock
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=clock-cons
+| plugin.version=1.0.0
+| plugin.depends=clock-prod
+X plugins=$CASE/plugins $classes app.App
+@expect contains PROD Clock loader=
+@expect eq $(grep -o 'PluginClassLoader@[0-9]*' case.log | sort -u | wc -l) = 1
+@expect contains CONS sees clock.Clock
+@expect contains APP ping=1
+
+@case export-one-class-not-sibling
+F $CASE/prod/p/Prod.java
+| package prod;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "clock-prod"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) {
+|     System.out.println("PROD Clock loader=" + clock.Clock.class.getClassLoader().getClass().getSimpleName()
+|         + "@" + System.identityHashCode(clock.Clock.class.getClassLoader()));
+|   }
+| }
+| class ClockImpl {}
+F $CASE/prod/clock/Clock.java
+| package clock;
+| public interface Clock { long now(); }
+F $CASE/prod/clock/ClockImpl.java
+| package clock;
+| public class ClockImpl implements Clock { public long now() { return 7; } }
+F $CASE/cons/p/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "clock-cons"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) {
+|     try { Class.forName("clock.ClockImpl", false, getClass().getClassLoader());
+|       System.out.println("CONS impl visible=true"); }
+|     catch (Throwable t) { System.out.println("CONS impl visible=false"); }
+|   }
+| }
+F $CASE/cons/clock/Clock.java
+| package clock;
+| public interface Clock { long now(); }
+C $CASE/cp $CASE/prod/clock/Clock.java $CASE/prod/clock/ClockImpl.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/clock/Clock.java $CASE/cons/p/Cons.java
+J $CASE/plugins/prod.jar $CASE/cp prod.Prod
+P
+| plugin.name=clock-prod
+| plugin.version=1.0.0
+| plugin.exports=clock.Clock class
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=clock-cons
+| plugin.version=1.0.0
+| plugin.depends=clock-prod
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS impl visible=false
+@expect contains APP ping=1
+
+@case depends-missing-tolerated
+F $CASE/c/p/C.java
+| package c;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "needs-missing"; }
+|   public void init(PluginContext x){ System.out.println("C loaded"); }
+| }
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/c.jar $CASE/cc c.C
+P
+| plugin.name=needs-missing
+| plugin.version=1.0.0
+| plugin.depends=ghost
+X plugins=$CASE/plugins $classes app.App
+@expect contains C loaded
+@expect contains APP ping=1
+
+@case requires-missing-refused
+F $CASE/c/p/C.java
+| package c;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "needs-hard"; }
+|   public void init(PluginContext x){ System.out.println("C loaded"); }
+| }
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/c.jar $CASE/cc c.C
+P
+| plugin.name=needs-hard
+| plugin.version=1.0.0
+| plugin.requires=ghost
+X plugins=$CASE/plugins $classes app.App
+@expect absent C loaded
+@expect contains requires 'ghost'
+@expect contains APP ping=1
+
+@case requires-chain-collapses
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "chain-a"; }
+|   public void init(PluginContext x){ System.out.println("CHAINA loaded"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "chain-b"; }
+|   public void init(PluginContext x){ System.out.println("CHAINB loaded"); }
+| }
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "chain-c"; }
+|   public void init(PluginContext x){ System.out.println("CHAINC loaded"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=chain-a
+| plugin.version=1.0.0
+| plugin.requires=chain-b
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=chain-b
+| plugin.version=1.0.0
+| plugin.requires=chain-c
+J $CASE/plugins/c.jar $CASE/cc p.C
+P
+| plugin.name=chain-c
+| plugin.version=1.0.0
+| plugin.requires=ghost
+X plugins=$CASE/plugins $classes app.App
+@expect absent CHAINA loaded
+@expect absent CHAINB loaded
+@expect absent CHAINC loaded
+@expect contains APP ping=1
+
+@case lib-dir-resolves-dependency
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "needs-lib"; }
+|   public void init(PluginContext x){ try { System.out.println("LIB dep=" + Class.forName("rogue.Dep", false, getClass().getClassLoader()).getName()); } catch (Throwable t) { System.out.println("LIB missing " + t.getClass().getSimpleName()); } }
+| }
+F $CASE/dep/rogue/Dep.java
+| package rogue;
+| public class Dep {}
+C $CASE/cc $CASE/c/p/C.java
+C $CASE/cd $CASE/dep/rogue/Dep.java
+J $CASE/plugins/c.jar $CASE/cc p.C
+E cd $CASE/plugins && mkdir -p lib/c && jar cf lib/c/dep.jar -C $CASE/cd .
+X plugins=$CASE/plugins $classes app.App
+@expect contains LIB dep=rogue.Dep
+@expect contains loaded successfully
+
+@case lib-missing-names-class-and-fix
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class C extends AbstractPlugin {
+|   public String name() { return "needs-nolib"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext x) {
+|     try { rogue.Dep.touch(); System.out.println("USED dep"); }
+|     catch (Throwable t) { throw new RuntimeException(t); }
+|   }
+| }
+F $CASE/dep/rogue/Dep.java
+| package rogue;
+| public class Dep { public static void touch() {} }
+C $CASE/cd $CASE/dep/rogue/Dep.java
+C $CASE/cc +$CASE/cd $CASE/c/p/C.java
+J $CASE/plugins/c.jar $CASE/cc p.C
+X plugins=$CASE/plugins $classes app.App
+@expect contains missing dependency rogue.Dep
+@expect contains lib/ directory
+@expect absent Plugin needs-nolib loaded successfully
+@expect contains APP ping=1
+
+@case lib-shared-dir-serves-all
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "shared-a"; }
+|   public void init(PluginContext x){ try { System.out.println("SA dep=" + Class.forName("rogue.Dep", false, getClass().getClassLoader()).getName()); } catch (Throwable t) { System.out.println("SA missing"); } }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "shared-b"; }
+|   public void init(PluginContext x){ try { System.out.println("SB dep=" + Class.forName("rogue.Dep", false, getClass().getClassLoader()).getName()); } catch (Throwable t) { System.out.println("SB missing"); } }
+| }
+F $CASE/dep/rogue/Dep.java
+| package rogue;
+| public class Dep {}
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cd $CASE/dep/rogue/Dep.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+E cd $CASE/plugins && mkdir -p lib && jar cf lib/rogue.jar -C $CASE/cd .
+X plugins=$CASE/plugins $classes app.App
+@expect contains SA dep=rogue.Dep
+@expect contains SB dep=rogue.Dep
+
+@case private-lib-wins-over-shared
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "pin"; }
+|   public void init(PluginContext x){ try { Class<?> k = Class.forName("rogue.Dep", true, getClass().getClassLoader()); System.out.println("PIN=" + k.getField("V").get(null) + " loader=" + k.getClassLoader().getClass().getSimpleName()); } catch (Throwable t) { System.out.println("PIN err " + t); } }
+| }
+F $CASE/d1/rogue/Dep.java
+| package rogue;
+| public class Dep { public static final String V = "shared"; }
+F $CASE/d2/rogue/Dep.java
+| package rogue;
+| public class Dep { public static final String V = "private"; }
+C $CASE/cc $CASE/c/p/C.java
+C $CASE/cd1 $CASE/d1/rogue/Dep.java
+C $CASE/cd2 $CASE/d2/rogue/Dep.java
+J $CASE/plugins/pin.jar $CASE/cc p.C
+E cd $CASE/plugins && mkdir -p lib/pin && jar cf lib/shared.jar -C $CASE/cd1 . && jar cf lib/pin/rogue.jar -C $CASE/cd2 .
+X plugins=$CASE/plugins $classes app.App
+@expect contains PIN=private
+

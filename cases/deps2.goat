@@ -1,0 +1,466 @@
+# Dependency and export, part 2: consumers, drop-ins and same-name groups.
+
+@case export-requires-depends-1
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS1 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS1 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS1 self=true
+@expect contains APP ping=1
+
+@case export-requires-depends-2
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS2 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS2 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS2 self=true
+@expect contains APP ping=1
+
+@case export-requires-depends-3
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS3 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS3 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS3 self=true
+@expect contains APP ping=1
+
+@case export-requires-depends-4
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS4 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS4 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS4 self=true
+@expect contains APP ping=1
+
+@case export-requires-depends-5
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS5 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS5 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS5 self=true
+@expect contains APP ping=1
+
+@case export-requires-depends-6
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c){}
+| }
+F $CASE/prod/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c){ try { Class<?> k = Class.forName("exp.Svc", false, getClass().getClassLoader()); System.out.println("CONS6 self=" + (k.getClassLoader()==getClass().getClassLoader()) + " other=" + (k.getClassLoader()!=getClass().getClassLoader())); } catch (Throwable t) { System.out.println("CONS6 missing"); } }
+| }
+F $CASE/cons/exp/Svc.java
+| package exp;
+| public interface Svc { String id(); }
+C $CASE/cp $CASE/prod/exp/Svc.java $CASE/prod/p/Prod.java
+C $CASE/cc $CASE/cons/exp/Svc.java $CASE/cons/p/Cons.java
+J $CASE/plugins/p.jar $CASE/cp p.Prod
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=exp
+J $CASE/plugins/c.jar $CASE/cc p.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains CONS6 self=true
+@expect contains APP ping=1
+
+@case same-name-satisfies-dependency-1
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("A1 init"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("B1 init"); }
+| }
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "consumer1"; }
+|   public void init(PluginContext c){ System.out.println("C1 init"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/c.jar $CASE/cc p.C
+P
+| plugin.name=consumer1
+| plugin.version=1.0.0
+| plugin.depends=depname
+X plugins=$CASE/plugins $classes app.App
+@expect contains A1 init
+@expect contains B1 init
+@expect contains C1 init
+@expect contains APP ping=1
+
+@case same-name-satisfies-dependency-2
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("A2 init"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("B2 init"); }
+| }
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "consumer2"; }
+|   public void init(PluginContext c){ System.out.println("C2 init"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/c.jar $CASE/cc p.C
+P
+| plugin.name=consumer2
+| plugin.version=1.0.0
+| plugin.depends=depname
+X plugins=$CASE/plugins $classes app.App
+@expect contains A2 init
+@expect contains B2 init
+@expect contains C2 init
+@expect contains APP ping=1
+
+@case same-name-satisfies-dependency-3
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("A3 init"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("B3 init"); }
+| }
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "consumer3"; }
+|   public void init(PluginContext c){ System.out.println("C3 init"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/c.jar $CASE/cc p.C
+P
+| plugin.name=consumer3
+| plugin.version=1.0.0
+| plugin.depends=depname
+X plugins=$CASE/plugins $classes app.App
+@expect contains A3 init
+@expect contains B3 init
+@expect contains C3 init
+@expect contains APP ping=1
+
+@case same-name-satisfies-dependency-4
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("A4 init"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "depname"; }
+|   public void init(PluginContext c){ System.out.println("B4 init"); }
+| }
+F $CASE/c/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class C extends AbstractPlugin {
+|   public String name() { return "consumer4"; }
+|   public void init(PluginContext c){ System.out.println("C4 init"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+C $CASE/cc $CASE/c/p/C.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=depname
+| plugin.version=1.0.0
+J $CASE/plugins/c.jar $CASE/cc p.C
+P
+| plugin.name=consumer4
+| plugin.version=1.0.0
+| plugin.depends=depname
+X plugins=$CASE/plugins $classes app.App
+@expect contains A4 init
+@expect contains B4 init
+@expect contains C4 init
+@expect contains APP ping=1
+

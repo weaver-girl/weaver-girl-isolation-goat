@@ -1,0 +1,302 @@
+# Failure containment, part 2.
+
+@case failure-init-1
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init1"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad1"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good1"; }
+|   public void init(PluginContext c){ System.out.println("GOOD1 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init1
+@expect contains GOOD1 ok
+@expect contains APP ping=1
+
+@case failure-init-2
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init2"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad2"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good2"; }
+|   public void init(PluginContext c){ System.out.println("GOOD2 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init2
+@expect contains GOOD2 ok
+@expect contains APP ping=1
+
+@case failure-init-3
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init3"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad3"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good3"; }
+|   public void init(PluginContext c){ System.out.println("GOOD3 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init3
+@expect contains GOOD3 ok
+@expect contains APP ping=1
+
+@case failure-init-4
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init4"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad4"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good4"; }
+|   public void init(PluginContext c){ System.out.println("GOOD4 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init4
+@expect contains GOOD4 ok
+@expect contains APP ping=1
+
+@case failure-init-5
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init5"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad5"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good5"; }
+|   public void init(PluginContext c){ System.out.println("GOOD5 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init5
+@expect contains GOOD5 ok
+@expect contains APP ping=1
+
+@case failure-init-6
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init6"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad6"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good6"; }
+|   public void init(PluginContext c){ System.out.println("GOOD6 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init6
+@expect contains GOOD6 ok
+@expect contains APP ping=1
+
+@case failure-init-7
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init7"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad7"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good7"; }
+|   public void init(PluginContext c){ System.out.println("GOOD7 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init7
+@expect contains GOOD7 ok
+@expect contains APP ping=1
+
+@case failure-init-8
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init8"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad8"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good8"; }
+|   public void init(PluginContext c){ System.out.println("GOOD8 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init8
+@expect contains GOOD8 ok
+@expect contains APP ping=1
+
+@case failure-init-9
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init9"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad9"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good9"; }
+|   public void init(PluginContext c){ System.out.println("GOOD9 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init9
+@expect contains GOOD9 ok
+@expect contains APP ping=1
+
+@case failure-init-10
+F $CASE/a/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class A extends AbstractPlugin {
+|   public String name() { return "bad-init10"; }
+|   public void init(PluginContext c){ throw new RuntimeException("bad10"); }
+| }
+F $CASE/b/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class B extends AbstractPlugin {
+|   public String name() { return "good10"; }
+|   public void init(PluginContext c){ System.out.println("GOOD10 ok"); }
+| }
+C $CASE/ca $CASE/a/p/A.java
+C $CASE/cb $CASE/b/p/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin bad-init10
+@expect contains GOOD10 ok
+@expect contains APP ping=1
+

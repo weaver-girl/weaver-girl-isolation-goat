@@ -37,33 +37,27 @@ Logs land under `target/goat/`.
 
 ## Scenarios
 
-| # | Fixture | What it proves |
+The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
+under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
+The full list is the file contents; this table is the shape of each group.
+
+| Group | Cases | What it proves |
 |---|---|---|
-| 1 | two products ship `clash.Marker` with different bodies | each interceptor sees **its own** copy (`plugin-A` vs `plugin-B`), no `ClassCastException` |
-| 2 | twenty products vendor `sharedlib.Thing` (v1…v20) | all load; each sees its own version; no product shadows another |
-| 3 | a product with a private `twin.Twin` | the app's own `twin.Twin` is used by the app; the vendor's copy resolves to the plugin loader; a non-exporting product does not leak into another |
-| 4 | a plugin jar also bundling `weavergirl.core.*` | refused by `PluginVerifier` before any class loads, naming what to remove |
-| 5 | a plugin whose third-party dependency is absent | the load failure names the missing class and the fix (`lib/` or bundle/relocate) |
-| 6 | the plugin directory named explicitly | each plugin loads **once** (no double `init`) |
-| 7 | the dependency supplied via `lib/<plugin>/` | the plugin loads and sees the dependency at runtime |
+| `loader` + `loader2` | 29 | 每类插件 jar 的委派顺序、同名/同版本冲突、重复 SPI、多插件单 jar、兄弟插件不可见 |
+| `visibility` | 3 | 父优先包集、前缀边界（apiX vs api）、封包前缀可被插件自身定义、agent 私有类只经桥接可见 |
+| `weave` + `weave2` | 21 | before/after/onException、多插件同一方法按 priority 触发、同名定义、vendored 库副本与 app 自有副本各自织入 |
+| `deps` + `deps2` | 19 | exports 授予依赖方、仅导单类不外泄同包、depends 容忍缺失、requires 缺失即拒、requires 链塌陷、lib/ 私有与共享解析 |
+| `compat` (+`compat2`) | 23 | min agent version / api version 拒绝、SHA-256 校验、非法版本仅告警、同名低版本被更高版本顶掉 |
+| `failure` (+`failure2`) | 15 | provider 找不到、init 抛异常不拖垮兄弟、registerInterceptors 抛异常、静态初始化失败、缺 SPI 被拒 |
+| `resource` + `resource2` | 12 | 插件自有资源 child-first、getResources 枚举自身路径 |
+| `concurrency` + `concurrency2` | 6 | 单拦截器被多线程并发命中（800/200 次全部记到） |
 
-Fixtures are plain `.java` under `fixtures/handle-source/`; the script compiles and jars them into
-`target/goat/`, so nothing generated is committed. The "twenty products" and "core-bundling" cases
-synthesize their sources or pull classes from the agent jar at run time.
+Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
+adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
+agent build (its version, its bytecode level) are computed at run time; the parent-first package set
+is asserted literally because it *is* the policy under test.
 
-## Layout
-
-```
-fixtures/handle-source/   # the colliding product sources (plain Java, compiled by the script)
-scripts/run-goat.sh       # builds, runs, asserts
-evidence/                 # checked-in run transcripts (see below)
-```
-
-## Evidence
-
-`evidence/` holds a transcript of a passing run (the agent jar's path and each scenario's key log
-lines), so a reader can see the contract held without running the GOAT themselves. Regenerate it
-after a loader change.
+Run one group with `GOAT_ONLY=loader`; run groups in parallel with `GOAT_JOBS=N`.
 
 ## Related
 

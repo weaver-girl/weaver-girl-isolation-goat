@@ -1,0 +1,648 @@
+# Class-loader isolation: delegation, duplicates and name clashes.
+
+@case same-name-newer-then-older
+F $CASE/a/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "named"; }
+|
+| }
+F $CASE/b/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "named"; }
+|
+| }
+C $CASE/ca $CASE/a/A.java
+C $CASE/cb $CASE/b/B.java
+J $CASE/plugins/new.jar $CASE/ca p.A
+P
+| plugin.name=named
+| plugin.version=2.0.0
+J $CASE/plugins/old.jar $CASE/cb p.B
+P
+| plugin.name=named
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loading plugin: named
+@expect contains APP ping=1
+@expect absent older than the loaded
+
+@case twenty-products-same-fqn-own-version
+F $CASE/p1/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v1"; } }
+F $CASE/p1/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p1"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p1] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c1 $CASE/p1/Thing.java $CASE/p1/P.java
+J $CASE/plugins/p1.jar $CASE/c1 p.P
+P
+| plugin.name=p1
+| plugin.version=1.0.0
+F $CASE/p2/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v2"; } }
+F $CASE/p2/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p2"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p2] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c2 $CASE/p2/Thing.java $CASE/p2/P.java
+J $CASE/plugins/p2.jar $CASE/c2 p.P
+P
+| plugin.name=p2
+| plugin.version=1.0.0
+F $CASE/p3/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v3"; } }
+F $CASE/p3/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p3"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p3] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c3 $CASE/p3/Thing.java $CASE/p3/P.java
+J $CASE/plugins/p3.jar $CASE/c3 p.P
+P
+| plugin.name=p3
+| plugin.version=1.0.0
+F $CASE/p4/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v4"; } }
+F $CASE/p4/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p4"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p4] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c4 $CASE/p4/Thing.java $CASE/p4/P.java
+J $CASE/plugins/p4.jar $CASE/c4 p.P
+P
+| plugin.name=p4
+| plugin.version=1.0.0
+F $CASE/p5/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v5"; } }
+F $CASE/p5/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p5"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p5] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c5 $CASE/p5/Thing.java $CASE/p5/P.java
+J $CASE/plugins/p5.jar $CASE/c5 p.P
+P
+| plugin.name=p5
+| plugin.version=1.0.0
+F $CASE/p6/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v6"; } }
+F $CASE/p6/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p6"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p6] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c6 $CASE/p6/Thing.java $CASE/p6/P.java
+J $CASE/plugins/p6.jar $CASE/c6 p.P
+P
+| plugin.name=p6
+| plugin.version=1.0.0
+F $CASE/p7/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v7"; } }
+F $CASE/p7/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p7"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p7] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c7 $CASE/p7/Thing.java $CASE/p7/P.java
+J $CASE/plugins/p7.jar $CASE/c7 p.P
+P
+| plugin.name=p7
+| plugin.version=1.0.0
+F $CASE/p8/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v8"; } }
+F $CASE/p8/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p8"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p8] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c8 $CASE/p8/Thing.java $CASE/p8/P.java
+J $CASE/plugins/p8.jar $CASE/c8 p.P
+P
+| plugin.name=p8
+| plugin.version=1.0.0
+F $CASE/p9/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v9"; } }
+F $CASE/p9/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p9"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p9] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c9 $CASE/p9/Thing.java $CASE/p9/P.java
+J $CASE/plugins/p9.jar $CASE/c9 p.P
+P
+| plugin.name=p9
+| plugin.version=1.0.0
+F $CASE/p10/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v10"; } }
+F $CASE/p10/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p10"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p10] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c10 $CASE/p10/Thing.java $CASE/p10/P.java
+J $CASE/plugins/p10.jar $CASE/c10 p.P
+P
+| plugin.name=p10
+| plugin.version=1.0.0
+F $CASE/p11/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v11"; } }
+F $CASE/p11/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p11"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p11] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c11 $CASE/p11/Thing.java $CASE/p11/P.java
+J $CASE/plugins/p11.jar $CASE/c11 p.P
+P
+| plugin.name=p11
+| plugin.version=1.0.0
+F $CASE/p12/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v12"; } }
+F $CASE/p12/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p12"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p12] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c12 $CASE/p12/Thing.java $CASE/p12/P.java
+J $CASE/plugins/p12.jar $CASE/c12 p.P
+P
+| plugin.name=p12
+| plugin.version=1.0.0
+F $CASE/p13/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v13"; } }
+F $CASE/p13/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p13"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p13] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c13 $CASE/p13/Thing.java $CASE/p13/P.java
+J $CASE/plugins/p13.jar $CASE/c13 p.P
+P
+| plugin.name=p13
+| plugin.version=1.0.0
+F $CASE/p14/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v14"; } }
+F $CASE/p14/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p14"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p14] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c14 $CASE/p14/Thing.java $CASE/p14/P.java
+J $CASE/plugins/p14.jar $CASE/c14 p.P
+P
+| plugin.name=p14
+| plugin.version=1.0.0
+F $CASE/p15/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v15"; } }
+F $CASE/p15/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p15"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p15] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c15 $CASE/p15/Thing.java $CASE/p15/P.java
+J $CASE/plugins/p15.jar $CASE/c15 p.P
+P
+| plugin.name=p15
+| plugin.version=1.0.0
+F $CASE/p16/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v16"; } }
+F $CASE/p16/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p16"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p16] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c16 $CASE/p16/Thing.java $CASE/p16/P.java
+J $CASE/plugins/p16.jar $CASE/c16 p.P
+P
+| plugin.name=p16
+| plugin.version=1.0.0
+F $CASE/p17/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v17"; } }
+F $CASE/p17/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p17"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p17] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c17 $CASE/p17/Thing.java $CASE/p17/P.java
+J $CASE/plugins/p17.jar $CASE/c17 p.P
+P
+| plugin.name=p17
+| plugin.version=1.0.0
+F $CASE/p18/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v18"; } }
+F $CASE/p18/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p18"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p18] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c18 $CASE/p18/Thing.java $CASE/p18/P.java
+J $CASE/plugins/p18.jar $CASE/c18 p.P
+P
+| plugin.name=p18
+| plugin.version=1.0.0
+F $CASE/p19/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v19"; } }
+F $CASE/p19/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p19"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p19] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c19 $CASE/p19/Thing.java $CASE/p19/P.java
+J $CASE/plugins/p19.jar $CASE/c19 p.P
+P
+| plugin.name=p19
+| plugin.version=1.0.0
+F $CASE/p20/Thing.java
+| package sharedlib;
+| public class Thing { public static String version() { return "v20"; } }
+F $CASE/p20/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| public class P extends AbstractPlugin {
+|   public String name() { return "p20"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[p20] vendored=" + sharedlib.Thing.version())).build());
+|   }
+| }
+C $CASE/c20 $CASE/p20/Thing.java $CASE/p20/P.java
+J $CASE/plugins/p20.jar $CASE/c20 p.P
+P
+| plugin.name=p20
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loaded 20 plugins
+@expect contains APP ping=1
+@expect contains [p1] vendored=v1
+@expect contains [p2] vendored=v2
+@expect contains [p3] vendored=v3
+@expect contains [p4] vendored=v4
+@expect contains [p5] vendored=v5
+@expect contains [p6] vendored=v6
+@expect contains [p7] vendored=v7
+@expect contains [p8] vendored=v8
+@expect contains [p9] vendored=v9
+@expect contains [p10] vendored=v10
+@expect contains [p11] vendored=v11
+@expect contains [p12] vendored=v12
+@expect contains [p13] vendored=v13
+@expect contains [p14] vendored=v14
+@expect contains [p15] vendored=v15
+@expect contains [p16] vendored=v16
+@expect contains [p17] vendored=v17
+@expect contains [p18] vendored=v18
+@expect contains [p19] vendored=v19
+@expect contains [p20] vendored=v20
+
+@case plugin-cannot-see-sibling-class
+F $CASE/a/Thing.java
+| package shared;
+| public class Thing { public static String v(){ return "mine"; } }
+F $CASE/a/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "iso-a"; }
+|   public void init(PluginContext c){ System.out.println("ISO-A " + shared.Thing.v()); }
+| }
+F $CASE/b/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "iso-b"; }
+|   public void init(PluginContext c){ try { Class.forName("shared.Thing", false, getClass().getClassLoader()); System.out.println("ISO-B leaked=true"); } catch (Throwable t) { System.out.println("ISO-B leaked=false"); } }
+| }
+C $CASE/ca $CASE/a/Thing.java $CASE/a/A.java
+C $CASE/cb $CASE/b/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=iso-a
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=iso-b
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains ISO-A mine
+@expect contains ISO-B leaked=false
+@expect contains APP ping=1
+
+@case equal-name-equal-version-three
+F $CASE/a/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "same"; }
+|
+| }
+F $CASE/b/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "same"; }
+|
+| }
+F $CASE/c/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class C extends AbstractPlugin {
+|   public String name() { return "same"; }
+|
+| }
+C $CASE/ca $CASE/a/A.java
+C $CASE/cb $CASE/b/B.java
+C $CASE/cc $CASE/c/C.java
+J $CASE/plugins/1.jar $CASE/ca p.A
+P
+| plugin.name=same
+| plugin.version=1.0.0
+J $CASE/plugins/2.jar $CASE/cb p.B
+P
+| plugin.name=same
+| plugin.version=1.0.0
+J $CASE/plugins/3.jar $CASE/cc p.C
+P
+| plugin.name=same
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loaded 3 plugins
+@expect contains APP ping=1
+
+@case same-fqn-different-jar-lazy-load
+F $CASE/a/Box.java
+| package boxx;
+| public class Box { public static String x(){return "A";} }
+F $CASE/a/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "box-a"; }
+|   public void init(PluginContext c){ System.out.println("BOXA=" + boxx.Box.x()); }
+| }
+F $CASE/b/Box.java
+| package boxx;
+| public class Box { public static String x(){return "B";} }
+F $CASE/b/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "box-b"; }
+|   public void init(PluginContext c){ System.out.println("BOXB=" + boxx.Box.x()); }
+| }
+C $CASE/ca $CASE/a/Box.java $CASE/a/A.java
+C $CASE/cb $CASE/b/Box.java $CASE/b/B.java
+J $CASE/plugins/a.jar $CASE/ca p.A
+P
+| plugin.name=box-a
+| plugin.version=1.0.0
+J $CASE/plugins/b.jar $CASE/cb p.B
+P
+| plugin.name=box-b
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains BOXA=A
+@expect contains BOXB=B
+@expect contains APP ping=1
+
+@case multi-plugin-one-jar
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "mp-a"; }
+|   public void init(PluginContext c){ System.out.println("ML=" + getClass().getClassLoader().hashCode()); }
+| }
+F $CASE/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "mp-b"; }
+|   public void init(PluginContext c){ System.out.println("ML=" + getClass().getClassLoader().hashCode()); }
+| }
+C $CASE/c $CASE/p/A.java $CASE/p/B.java
+J $CASE/plugins/m.jar $CASE/c p.A,p.B
+P
+| plugin.name=mp
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loaded 2 plugins
+@expect eq $(grep -o 'ML=[0-9]*' case.log | sort -u | wc -l) = 1
+@expect contains APP ping=1
+
+@case duplicate-spi-line-one-jar
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "dup"; }
+|   public void init(PluginContext c){ System.out.println("DUP init"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/d.jar $CASE/c p.P,p.P
+P
+| plugin.name=dup
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loading plugin: dup
+@expect eq $(grep -c 'DUP init' case.log) = 1
+@expect contains APP ping=1
+
+@case plugin-jar-with-no-spi-file-refused
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "nospi"; }
+|
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/broken.jar $CASE/c p.P
+E cd $CASE/plugins && unzip -q -o broken.jar META-INF/services/com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin -d tmp >/dev/null 2>&1 && zip -q -d broken.jar META-INF/services/com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin >/dev/null 2>&1; rm -rf tmp
+X plugins=$CASE/plugins $classes app.App
+@expect contains Missing SPI declaration
+@expect absent Loading plugin: nospi
+@expect contains APP ping=1
+
+@case class-name-collides-with-jdk-package
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "jdk-shock"; }
+|   public void init(PluginContext c){ System.out.println("JDKSHOCK " + java.util.List.class.getClassLoader()); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/j.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains JDKSHOCK null
+@expect contains APP ping=1
+

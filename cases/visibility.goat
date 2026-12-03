@@ -1,0 +1,129 @@
+# Visibility: what a plugin may and may not see through its parent-first set.
+
+@case visibility-matrix
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "vis"; }
+|   public void init(PluginContext c) {
+|     probe("com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin");
+|     probe("com.github.cc11001100.weavergirl.core.WeaverGirl");
+|     probe("com.github.cc11001100.weavergirl.core.plugin.PluginLoader");
+|     probe("com.github.cc11001100.weavergirl.core.status.AgentStatus");
+|     probe("net.bytebuddy.ByteBuddy");
+|     probe("org.objectweb.asm.ClassReader");
+|     probe("com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory");
+|     probe("org.slf4j.Logger");
+|     probe("host.Peer");
+|   }
+|   private void probe(String n) {
+|     try {
+|       Class<?> k = Class.forName(n, false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == getClass().getClassLoader() ? "SELF"
+|           : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : l.getClass().getSimpleName()));
+|       System.out.println("VIS " + n + " " + tag);
+|     } catch (Throwable t) { System.out.println("VIS " + n + " INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/vis.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains VIS com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin PARENT
+@expect contains VIS com.github.cc11001100.weavergirl.core.WeaverGirl AgentClassLoader
+@expect contains VIS com.github.cc11001100.weavergirl.core.plugin.PluginLoader AgentClassLoader
+@expect contains VIS com.github.cc11001100.weavergirl.core.status.AgentStatus PARENT
+@expect contains VIS net.bytebuddy.ByteBuddy INVISIBLE
+@expect contains VIS org.objectweb.asm.ClassReader INVISIBLE
+@expect contains VIS com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory PARENT
+@expect contains VIS org.slf4j.Logger INVISIBLE
+@expect contains VIS host.Peer PARENT
+@expect contains APP ping=1
+
+@case prefix-boundary-only-non-owned
+F $CASE/s/javax/javax/fake/Thing.java
+| package javax.fake;
+| public class Thing {}
+F $CASE/s/sun/sun/fake/Thing.java
+| package sun.fake;
+| public class Thing {}
+F $CASE/s/jdk/jdk/fake/Thing.java
+| package jdk.fake;
+| public class Thing {}
+F $CASE/s/comsun/com/sun/fake/Thing.java
+| package com.sun.fake;
+| public class Thing {}
+F $CASE/s/w3c/org/w3c/dom/fake/Thing.java
+| package org.w3c.dom.fake;
+| public class Thing {}
+F $CASE/s/apix/com/github/cc11001100/weavergirl/apiX/Thing.java
+| package com.github.cc11001100.weavergirl.apiX;
+| public class Thing {}
+F $CASE/s/anx/com/github/cc11001100/weavergirl/annotationX/Thing.java
+| package com.github.cc11001100.weavergirl.annotationX;
+| public class Thing {}
+F $CASE/p/P.java
+| package pp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "prefix"; }
+|   public void init(PluginContext c) {
+|     probe("javax.fake.Thing"); probe("sun.fake.Thing"); probe("jdk.fake.Thing");
+|     probe("com.sun.fake.Thing"); probe("org.w3c.dom.fake.Thing");
+|     probe("com.github.cc11001100.weavergirl.apiX.Thing");
+|     probe("com.github.cc11001100.weavergirl.annotationX.Thing");
+|   }
+|   private void probe(String n) {
+|     try { Class<?> k = Class.forName(n, false, getClass().getClassLoader());
+|       System.out.println("PP " + n + " SELF " + System.identityHashCode(k.getClassLoader()));
+|     } catch (Throwable t) { System.out.println("PP " + n + " INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/javax/javax/fake/Thing.java $CASE/s/sun/sun/fake/Thing.java $CASE/s/jdk/jdk/fake/Thing.java $CASE/s/comsun/com/sun/fake/Thing.java $CASE/s/w3c/org/w3c/dom/fake/Thing.java $CASE/s/apix/com/github/cc11001100/weavergirl/apiX/Thing.java $CASE/s/anx/com/github/cc11001100/weavergirl/annotationX/Thing.java
+J $CASE/plugins/prefix.jar $CASE/c pp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PP javax.fake.Thing SELF
+@expect contains PP sun.fake.Thing SELF
+@expect contains PP jdk.fake.Thing SELF
+@expect contains PP com.sun.fake.Thing SELF
+@expect contains PP org.w3c.dom.fake.Thing SELF
+@expect contains PP com.github.cc11001100.weavergirl.apiX.Thing SELF
+@expect contains PP com.github.cc11001100.weavergirl.annotationX.Thing SELF
+@expect contains APP ping=1
+
+@case owned-prefix-class-refused
+F $CASE/s2/apiextra/com/github/cc11001100/weavergirl/api/extra/E.java
+| package com.github.cc11001100.weavergirl.api.extra;
+| public class E {}
+F $CASE/s2/slf4jextra/com/github/cc11001100/weavergirl/shade/org/slf4j/extra/E.java
+| package com.github.cc11001100.weavergirl.shade.org.slf4j.extra;
+| public class E {}
+F $CASE/p/P.java
+| package pp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "prefix"; }
+|   public void init(PluginContext c) {
+|     probe("javax.fake.Thing"); probe("sun.fake.Thing"); probe("jdk.fake.Thing");
+|     probe("com.sun.fake.Thing"); probe("org.w3c.dom.fake.Thing");
+|     probe("com.github.cc11001100.weavergirl.apiX.Thing");
+|     probe("com.github.cc11001100.weavergirl.annotationX.Thing");
+|   }
+|   private void probe(String n) {
+|     try { Class<?> k = Class.forName(n, false, getClass().getClassLoader());
+|       System.out.println("PP " + n + " SELF " + System.identityHashCode(k.getClassLoader()));
+|     } catch (Throwable t) { System.out.println("PP " + n + " INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s2/apiextra/com/github/cc11001100/weavergirl/api/extra/E.java
+J $CASE/plugins/owned.jar $CASE/c pp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin bundles classes the agent already provides
+@expect contains com.github.cc11001100.weavergirl.api.extra.E
+@expect absent Loading plugin: prefix
+@expect contains APP ping=1
+

@@ -1,0 +1,202 @@
+# Resources, part 2.
+
+@case resource-own-1
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res1"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg1.txt"); System.out.println("R1=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg1.txt
+| value1
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg1.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R1=found
+@expect contains APP ping=1
+
+@case resource-own-2
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res2"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg2.txt"); System.out.println("R2=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg2.txt
+| value2
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg2.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R2=found
+@expect contains APP ping=1
+
+@case resource-own-3
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res3"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg3.txt"); System.out.println("R3=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg3.txt
+| value3
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg3.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R3=found
+@expect contains APP ping=1
+
+@case resource-own-4
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res4"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg4.txt"); System.out.println("R4=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg4.txt
+| value4
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg4.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R4=found
+@expect contains APP ping=1
+
+@case resource-own-5
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res5"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg5.txt"); System.out.println("R5=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg5.txt
+| value5
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg5.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R5=found
+@expect contains APP ping=1
+
+@case resource-own-6
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res6"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg6.txt"); System.out.println("R6=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg6.txt
+| value6
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg6.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R6=found
+@expect contains APP ping=1
+
+@case resource-own-7
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res7"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg7.txt"); System.out.println("R7=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg7.txt
+| value7
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg7.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R7=found
+@expect contains APP ping=1
+
+@case resource-own-8
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res8"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg8.txt"); System.out.println("R8=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg8.txt
+| value8
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg8.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R8=found
+@expect contains APP ping=1
+
+@case resource-own-9
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res9"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg9.txt"); System.out.println("R9=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg9.txt
+| value9
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg9.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R9=found
+@expect contains APP ping=1
+
+@case resource-own-10
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res10"; }
+|   public void init(PluginContext c){ java.net.URL u = getClass().getClassLoader().getResource("cfg10.txt"); System.out.println("R10=" + (u != null ? "found" : "missing")); }
+| }
+F $CASE/asset/cfg10.txt
+| value10
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res && cp asset/cfg10.txt res/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains R10=found
+@expect contains APP ping=1
+

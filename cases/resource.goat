@@ -1,0 +1,42 @@
+# Resource lookup: child-first for the plugin's own resources.
+
+@case own-resource-child-first
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res"; }
+|   public void init(PluginContext x){ try { java.net.URL u = getClass().getClassLoader().getResource("i18n/msg.properties"); System.out.println("RES=" + u); } catch (Exception e) { System.out.println("RES err " + e); } }
+| }
+F $CASE/asset/i18n/msg.properties
+| from=plugin
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res/i18n && cp asset/i18n/msg.properties res/i18n/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RES=jar:
+@expect contains APP ping=1
+
+@case resources-enumerated
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "res2"; }
+|   public void init(PluginContext x){ try { java.util.Enumeration<java.net.URL> e = getClass().getClassLoader().getResources("i18n/msg.properties"); int n=0; while(e.hasMoreElements()){ n++; e.nextElement(); } System.out.println("RESS=" + n); } catch (Exception e) { System.out.println("ERR " + e); } }
+| }
+F $CASE/asset/i18n/msg.properties
+| from=plugin
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p res/i18n && cp asset/i18n/msg.properties res/i18n/ && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RESS=1
+@expect contains APP ping=1
+

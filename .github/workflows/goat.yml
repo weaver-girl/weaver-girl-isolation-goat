@@ -46,6 +46,12 @@ jobs:
           java-version: ${{ matrix.java }}
           distribution: temurin
 
+      # The GOAT driver is Python; the runner has one, but pin it so a runner image change cannot pick
+      # a different interpreter under it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Run the GOAT
         run: scripts/run-goat.sh
         env:

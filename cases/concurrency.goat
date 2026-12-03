@@ -1,0 +1,36 @@
+# Concurrency: one interceptor under many threads.
+
+@case many-threads-hit-one-interceptor
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import java.util.concurrent.atomic.AtomicInteger;
+| public class P extends AbstractPlugin {
+|   static final AtomicInteger N = new AtomicInteger();
+|   public String name() { return "race"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> {
+|       System.out.println("RACE " + N.incrementAndGet());
+|     }).build());
+|   }
+| }
+F $CASE/app/Stressor.java
+| public class Stressor {
+|   public static void main(String[] a) throws Exception {
+|     Thread[] ts = new Thread[8];
+|     for (int i = 0; i < ts.length; i++) { ts[i] = new Thread(() -> { for (int j=0;j<100;j++) app.Target.ping(); }); ts[i].start(); }
+|     for (Thread t : ts) t.join();
+|     System.out.println("STRESS done");
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E mkdir -p appc && javac --release 8 -d appc -cp $API:$classes app/Stressor.java
+
+X plugins=$CASE/plugins $CASE/appc:$classes Stressor
+@expect contains RACE 800
+@expect contains RACE 1
+@expect contains STRESS done
+@expect contains STRESS done
+

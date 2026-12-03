@@ -1,0 +1,354 @@
+# Compatibility, part 2.
+
+@case compat-min-agent-1
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv1"; }
+|   public void init(PluginContext c){ System.out.println("MIN1 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv1
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=101.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv1' requires agent version >=
+@expect absent MIN1 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-2
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv2"; }
+|   public void init(PluginContext c){ System.out.println("MIN2 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv2
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=102.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv2' requires agent version >=
+@expect absent MIN2 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-3
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv3"; }
+|   public void init(PluginContext c){ System.out.println("MIN3 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv3
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=103.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv3' requires agent version >=
+@expect absent MIN3 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-4
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv4"; }
+|   public void init(PluginContext c){ System.out.println("MIN4 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv4
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=104.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv4' requires agent version >=
+@expect absent MIN4 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-5
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv5"; }
+|   public void init(PluginContext c){ System.out.println("MIN5 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv5
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=105.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv5' requires agent version >=
+@expect absent MIN5 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-6
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv6"; }
+|   public void init(PluginContext c){ System.out.println("MIN6 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv6
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=106.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv6' requires agent version >=
+@expect absent MIN6 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-7
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv7"; }
+|   public void init(PluginContext c){ System.out.println("MIN7 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv7
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=107.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv7' requires agent version >=
+@expect absent MIN7 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-8
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv8"; }
+|   public void init(PluginContext c){ System.out.println("MIN8 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv8
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=108.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv8' requires agent version >=
+@expect absent MIN8 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-9
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv9"; }
+|   public void init(PluginContext c){ System.out.println("MIN9 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv9
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=109.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv9' requires agent version >=
+@expect absent MIN9 loaded
+@expect contains APP ping=1
+
+@case compat-min-agent-10
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "minv10"; }
+|   public void init(PluginContext c){ System.out.println("MIN10 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=minv10
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=110.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'minv10' requires agent version >=
+@expect absent MIN10 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-1
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv1"; }
+|   public void init(PluginContext c){ System.out.println("API1 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv1
+| plugin.version=1.0.0
+| plugin.apiVersion=51.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv1' was built against plugin contract
+@expect absent API1 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-2
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv2"; }
+|   public void init(PluginContext c){ System.out.println("API2 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv2
+| plugin.version=1.0.0
+| plugin.apiVersion=52.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv2' was built against plugin contract
+@expect absent API2 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-3
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv3"; }
+|   public void init(PluginContext c){ System.out.println("API3 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv3
+| plugin.version=1.0.0
+| plugin.apiVersion=53.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv3' was built against plugin contract
+@expect absent API3 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-4
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv4"; }
+|   public void init(PluginContext c){ System.out.println("API4 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv4
+| plugin.version=1.0.0
+| plugin.apiVersion=54.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv4' was built against plugin contract
+@expect absent API4 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-5
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv5"; }
+|   public void init(PluginContext c){ System.out.println("API5 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv5
+| plugin.version=1.0.0
+| plugin.apiVersion=55.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv5' was built against plugin contract
+@expect absent API5 loaded
+@expect contains APP ping=1
+
+@case compat-api-version-6
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+|
+| public class P extends AbstractPlugin {
+|   public String name() { return "apiv6"; }
+|   public void init(PluginContext c){ System.out.println("API6 loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=apiv6
+| plugin.version=1.0.0
+| plugin.apiVersion=56.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin 'apiv6' was built against plugin contract
+@expect absent API6 loaded
+@expect contains APP ping=1
+
