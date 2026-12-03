@@ -1,47 +1,46 @@
 # weaver-girl-isolation-goat
 
-An adversarial class-loader **GOAT** (greatest-of-all-tests) for
-[weaver-girl](https://github.com/weaver-girl/weaver-girl).
+[English](README.en.md) | **简体中文**
 
-The name borrows Test262's *goat*: a test written against a distinctive, adversarial input so the
-result is unmistakable — if the engine's policy is right, the input is handled one way; if it is
-wrong, the run visibly breaks. Here each scenario is a deliberately colliding product that a broken
-loader policy cannot pass, and a green run is evidence the contract actually held.
+面向 [weaver-girl](https://github.com/weaver-girl/weaver-girl) 的对抗式类加载器 **GOAT**
+（greatest-of-all-tests，最强测试集）。
 
-weaver-girl is a Hook base for APM/IAST products: an agent is attached (`-javaagent`) into an
-application, and each product ships as a plugin jar with its own isolated `PluginClassLoader`. The
-unit suite proves a *single* plugin sees the right classes. The risk it cannot cover is the one a
-hook base actually has: many products on one JVM whose class names and library FQNs collide — exactly
-the "same FQN twice" a Maven build produces when a product repackages its plugin together with its
-dependencies.
+命名借自 Test262 的 *goat* 概念：用一份极具特征、刻意刁难的输入去跑测试，结果一眼就能判读——
+引擎策略正确，这份输入就被按预期处理；策略错误，整轮运行会肉眼可见地崩掉。这里的每个场景都是
+一个故意制造冲突的真实产品，坏掉的加载器策略不可能通过；跑绿即为隔离契约确实成立。
 
-This repository builds real colliding products and runs them under the packaged agent, asserting the
-isolation contract on a live JVM. Each scenario fails the run if the loader policy regresses.
+weaver-girl 是面向 APM/IAST 产品的 Hook 底座：以 `-javaagent` 形式挂载进应用，每个产品都是
+自带 `PluginClassLoader` 隔离的插件 jar。单元测试只能证明*单个*插件看得到正确的类；它覆盖不到
+的，恰恰是 Hook 底座真实存在的风险：同一 JVM 上多个产品，其类名与依赖库 FQN 互相冲突——这正
+是产品把自身插件与依赖一起 repackage 时，Maven 构建产出的那种「同一 FQN 出现两次」。
 
-## Run it
+本仓库负责构造真实的冲突产品，在打包好的 agent 下运行，并在活的 JVM 上断言隔离契约。任何加载器
+策略回退都会让对应场景判定失败。
+
+## 运行
 
 ```bash
-# uses ../weaver-girl's built agent + api jars
+# 使用 ../weaver-girl 已构建的 agent + api jar
 scripts/run-goat.sh
 
-# a distributed release jar
+# 使用分发版 release jar
 WEAVER_GIRL_AGENT=/path/to/weaver-girl-agent-1.0.0.jar \
 WEAVER_GIRL_API=/path/to/weaver-girl-api-1.0.0.jar scripts/run-goat.sh
 
-# rebuild ../weaver-girl first
+# 先重新构建 ../weaver-girl
 SKIP_BUILD=0 scripts/run-goat.sh
 ```
 
-Requires bash, a JDK (the agent targets Java 8 bytecode and runs on 8+), and `jar`/`javac`.
-Logs land under `target/goat/`.
+依赖 bash、JDK（agent 产出 Java 8 字节码，可运行于 8+）以及 `jar`/`javac`。日志落在
+`target/goat/`。
 
-## Scenarios
+## 场景
 
-The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
-under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
-The full list is the file contents; this table is the shape of each group.
+用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
+的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
+说明各组的结构形状。
 
-| Group | Cases | What it proves |
+| 组 | 用例数 | 验证点 |
 |---|---|---|
 | `loader` + `loader2` | 29 | 每类插件 jar 的委派顺序、同名/同版本冲突、重复 SPI、多插件单 jar、兄弟插件不可见 |
 | `visibility` | 3 | 父优先包集、前缀边界（apiX vs api）、封包前缀可被插件自身定义、agent 私有类只经桥接可见 |
@@ -52,14 +51,17 @@ The full list is the file contents; this table is the shape of each group.
 | `resource` + `resource2` | 12 | 插件自有资源 child-first、getResources 枚举自身路径 |
 | `concurrency` + `concurrency2` | 6 | 单拦截器被多线程并发命中（800/200 次全部记到） |
 
-Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
-adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
-agent build (its version, its bytecode level) are computed at run time; the parent-first package set
-is asserted literally because it *is* the policy under test.
+所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
+`.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集
+则按字面断言，因为它*本身就是*被测策略。
 
-Run one group with `GOAT_ONLY=loader`; run groups in parallel with `GOAT_JOBS=N`.
+只跑某一组用 `GOAT_ONLY=loader`；并行跑多组用 `GOAT_JOBS=N`。
 
-## Related
+## 相关文档
 
-- weaver-girl loader model and the "Stress range" section (named by weaver-girl itself): `docs/classloader-architecture.md`
-- the plugin contract: `docs/plugin-developer-guide.md` in weaver-girl
+- weaver-girl 加载器模型与「Stress range」一节（由 weaver-girl 自行命名）：`docs/classloader-architecture.md`
+- 插件契约：weaver-girl 仓库的 `docs/plugin-developer-guide.md`
+
+## 许可
+
+[MIT](LICENSE)
