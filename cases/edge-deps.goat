@@ -1,0 +1,533 @@
+# Dependency, export and lib/ edges: what orders initialization, what
+# satisfies a requirement, and what a consumer may see through an export.
+# 
+# A policy that treats depends as requires, or a package as a class, fails the matching case.
+
+@case requires-refused-when-missing
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "needs-a"; }
+|   public void init(PluginContext x) { System.out.println("A loaded"); }
+|   public String[] requires() { return new String[] {"ghost"}; }
+| }
+C $CASE/c $CASE/p/A.java
+J $CASE/plugins/a.jar $CASE/c p.A
+X plugins=$CASE/plugins $classes app.App
+@expect absent A loaded
+@expect contains requires 'ghost'
+@expect contains APP ping=1
+
+@case depends-orders-initialization
+F $CASE/p1/A.java
+| package pa;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "first"; }
+|   public void init(PluginContext x) { System.out.println("ORDER first"); }
+|   public String[] depends() { return new String[] {"second"}; }
+| }
+F $CASE/p2/B.java
+| package pb;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "second"; }
+|   public void init(PluginContext x) { System.out.println("ORDER second"); }
+| }
+C $CASE/ca $CASE/p1/A.java
+C $CASE/cb $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/ca pa.A
+J $CASE/plugins/b.jar $CASE/cb pb.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains ORDER second
+@expect contains ORDER first
+@expect eq $(grep -n 'ORDER second' case.log | cut -d: -f1) -lt $(grep -n 'ORDER first' case.log | cut -d: -f1) = 1
+
+@case requires-chain-collapses
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "chainA"; }
+|   public String[] requires() { return new String[] {"B"}; }
+| }
+F $CASE/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "chainB"; }
+|   public String[] requires() { return new String[] {"C"}; }
+| }
+F $CASE/p/C.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class C extends AbstractPlugin {
+|   public String name() { return "chainC"; }
+|   public String[] requires() { return new String[] {"ghost"}; }
+|   public void init(PluginContext x) { System.out.println("CHAINC loaded"); }
+| }
+C $CASE/ca $CASE/p/A.java
+C $CASE/cb $CASE/p/B.java
+C $CASE/cc $CASE/p/C.java
+J $CASE/plugins/1.jar $CASE/ca p.A
+J $CASE/plugins/2.jar $CASE/cb p.B
+J $CASE/plugins/3.jar $CASE/cc p.C
+X plugins=$CASE/plugins $classes app.App
+@expect absent CHAINC loaded
+
+@case metadata-requires-adds-to-method
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "met-a"; }
+|   public String[] requires() { return new String[0]; }
+|   public void init(PluginContext x) { System.out.println("META-A loaded"); }
+| }
+C $CASE/c $CASE/p/A.java
+J $CASE/plugins/a.jar $CASE/c p.A
+P
+| plugin.name=met-a
+| plugin.version=1.0.0
+| plugin.requires=ghost
+X plugins=$CASE/plugins $classes app.App
+@expect absent META-A loaded
+@expect contains requires 'ghost'
+
+@case metadata-requires-enforced
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "met-req"; }
+|   public void init(PluginContext x) { System.out.println("METREQ loaded"); }
+| }
+C $CASE/c $CASE/p/A.java
+J $CASE/plugins/a.jar $CASE/c p.A
+P
+| plugin.name=met-req
+| plugin.version=1.0.0
+| plugin.requires=ghost
+X plugins=$CASE/plugins $classes app.App
+@expect absent METREQ loaded
+@expect contains requires 'ghost'
+
+@case same-name-satisfies-requires
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "twin"; }
+|   public void init(PluginContext x) { System.out.println("TWIN1 loaded"); }
+| }
+F $CASE/p2/B.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "twin"; }
+|   public void init(PluginContext x) { System.out.println("TWIN2 loaded"); }
+| }
+F $CASE/p3/Cons.java
+| package p3;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "consumer"; }
+|   public String[] requires() { return new String[] {"twin"}; }
+|   public void init(PluginContext x) { System.out.println("CONS loaded"); }
+| }
+C $CASE/c1 $CASE/p1/A.java
+C $CASE/c2 $CASE/p2/B.java
+C $CASE/c3 $CASE/p3/Cons.java
+J $CASE/plugins/a.jar $CASE/c1 p1.A
+J $CASE/plugins/b.jar $CASE/c2 p2.B
+J $CASE/plugins/c.jar $CASE/c3 p3.Cons
+X plugins=$CASE/plugins $classes app.App
+@expect contains TWIN1 loaded
+@expect contains TWIN2 loaded
+@expect contains CONS loaded
+
+@case requires-satisfied-by-any-copy
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "dup"; }
+|   public String[] requires() { return new String[] {"prov"}; }
+|   public void init(PluginContext x) { System.out.println("DUP-A loaded"); }
+| }
+F $CASE/p2/Prov.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Prov extends AbstractPlugin {
+|   public String name() { return "prov"; }
+|   public void init(PluginContext x) { System.out.println("PROV loaded"); }
+| }
+F $CASE/p3/Prov2.java
+| package p3;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Prov2 extends AbstractPlugin {
+|   public String name() { return "prov"; }
+|   public void init(PluginContext x) { System.out.println("PROV2 loaded"); }
+| }
+C $CASE/c1 $CASE/p1/A.java
+C $CASE/c2 $CASE/p2/Prov.java
+C $CASE/c3 $CASE/p3/Prov2.java
+J $CASE/plugins/a.jar $CASE/c1 p1.A
+J $CASE/plugins/b.jar $CASE/c2 p2.Prov
+J $CASE/plugins/c.jar $CASE/c3 p3.Prov2
+X plugins=$CASE/plugins $classes app.App
+@expect contains DUP-A loaded
+@expect contains PROV loaded
+
+@case export-package-not-subpackage
+F $CASE/prod/svc/Api.java
+| package svc;
+| public interface Api { }
+F $CASE/prod/svc/sub/Impl.java
+| package svc.sub;
+| public class Impl { }
+F $CASE/prod/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "exp-prod"; }
+|   public void init(PluginContext c) { System.out.println("PROD loaded"); }
+| }
+F $CASE/cons/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "exp-cons"; }
+|   public void init(PluginContext c) {
+|     try { Class.forName("svc.sub.Impl", false, getClass().getClassLoader());
+|       System.out.println("SUB visible=true"); } catch (Throwable t) { System.out.println("SUB visible=false"); }
+|     try { System.out.println("API " + Class.forName("svc.Api", false, getClass().getClassLoader()).getName()); }
+|     catch (Throwable t) { System.out.println("API invisible"); }
+|   }
+| }
+C $CASE/c $CASE/prod/P.java
+E mkdir -p $CASE/apisrc && javac --release 8 -d $CASE/apisrc prod/svc/Api.java
+C $CASE/cc $CASE/cons/Cons.java +$CASE/apisrc
+J $CASE/plugins/prod.jar $CASE/c p.P
+P
+| plugin.name=exp-prod
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=exp-cons
+| plugin.version=1.0.0
+| plugin.depends=exp-prod
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx prod/svc/Api.java prod/svc/sub/Impl.java && jar uf plugins/prod.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains SUB visible=false
+@expect contains API svc.Api
+
+@case exported-class-beats-consumer-copy
+F $CASE/prod/svc/Api.java
+| package svc;
+| public interface Api { }
+F $CASE/prod/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "ex-prod"; }
+|   public void init(PluginContext c) { System.out.println("PROD " + System.identityHashCode(svc.Api.class)); }
+| }
+F $CASE/cons/svc/Api.java
+| package svc;
+| public interface Api { }
+F $CASE/cons/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "ex-cons"; }
+|   public void init(PluginContext c) { System.out.println("CONS " + System.identityHashCode(svc.Api.class)); }
+| }
+C $CASE/c $CASE/prod/P.java $CASE/prod/svc/Api.java
+C $CASE/cc $CASE/cons/Cons.java $CASE/cons/svc/Api.java
+J $CASE/plugins/prod.jar $CASE/c p.P
+P
+| plugin.name=ex-prod
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=ex-cons
+| plugin.version=1.0.0
+| plugin.depends=ex-prod
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(grep -o 'PROD [0-9]*\|CONS [0-9]*' case.log | cut -d' ' -f2 | sort -u | wc -l) = 1
+
+@case export-not-visible-without-depends
+F $CASE/prod/svc/Api.java
+| package svc;
+| public interface Api { }
+F $CASE/prod/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "nd-prod"; }
+|   public void init(PluginContext c) { System.out.println("NDPROD loaded"); }
+| }
+F $CASE/cons/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "nd-cons"; }
+|   public void init(PluginContext c) {
+|     try { Class.forName("svc.Api", false, getClass().getClassLoader());
+|       System.out.println("ND api=true"); } catch (Throwable t) { System.out.println("ND api=false"); }
+|   }
+| }
+C $CASE/c $CASE/prod/P.java
+C $CASE/cc $CASE/cons/Cons.java
+J $CASE/plugins/prod.jar $CASE/c p.P
+P
+| plugin.name=nd-prod
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=nd-cons
+| plugin.version=1.0.0
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx prod/svc/Api.java && jar uf plugins/prod.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains ND api=false
+
+@case export-of-missing-class-is-empty
+F $CASE/prod/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "mx-prod"; }
+|   public void init(PluginContext c) { System.out.println("MXPROD loaded"); }
+| }
+F $CASE/cons/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "mx-cons"; }
+|   public void init(PluginContext c) {
+|     try { Class.forName("nothere.Api", false, getClass().getClassLoader());
+|       System.out.println("MX visible=true"); } catch (Throwable t) { System.out.println("MX visible=false"); }
+|   }
+| }
+C $CASE/c $CASE/prod/P.java
+C $CASE/cc $CASE/cons/Cons.java
+J $CASE/plugins/prod.jar $CASE/c p.P
+P
+| plugin.name=mx-prod
+| plugin.version=1.0.0
+| plugin.exports=nothere
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=mx-cons
+| plugin.version=1.0.0
+| plugin.depends=mx-prod
+X plugins=$CASE/plugins $classes app.App
+@expect contains MX visible=false
+
+@case two-exporters-one-package
+F $CASE/e1/svc/Api.java
+| package svc;
+| public class Api { public static String t() { return "E1"; } }
+F $CASE/e1/P.java
+| package e1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "e1"; }
+|   public void init(PluginContext c) { System.out.println("E1PROD loaded"); }
+| }
+F $CASE/e2/svc/Api.java
+| package svc;
+| public class Api { public static String t() { return "E2"; } }
+F $CASE/e2/P.java
+| package e2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "e2"; }
+|   public void init(PluginContext c) { System.out.println("E2PROD loaded"); }
+| }
+F $CASE/cons/Cons.java
+| package cons;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "te-cons"; }
+|   public void init(PluginContext c) { System.out.println("TE " + svc.Api.t()); }
+| }
+C $CASE/c1 $CASE/e1/P.java
+C $CASE/c2 $CASE/e2/P.java
+E mkdir -p $CASE/apix && javac --release 8 -d $CASE/apix $CASE/e1/svc/Api.java
+C $CASE/cc $CASE/cons/Cons.java +$CASE/apix
+J $CASE/plugins/e1.jar $CASE/c1 e1.P
+P
+| plugin.name=e1
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/e2.jar $CASE/c2 e2.P
+P
+| plugin.name=e2
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/cons.jar $CASE/cc cons.Cons
+P
+| plugin.name=te-cons
+| plugin.version=1.0.0
+| plugin.depends=e1,e2
+E cd $CASE && mkdir -p f1 f2 && javac --release 8 -d f1 e1/svc/Api.java && javac --release 8 -d f2 e2/svc/Api.java && jar uf plugins/e1.jar -C f1 . && jar uf plugins/e2.jar -C f2 .
+X plugins=$CASE/plugins $classes app.App
+@expect contains TE E
+@expect contains E1PROD loaded
+@expect contains E2PROD loaded
+
+@case self-dependency-ignored
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "selfdep"; }
+|   public String[] depends() { return new String[] {"selfdep"}; }
+|   public void init(PluginContext x) { System.out.println("SELF loaded"); }
+| }
+C $CASE/c $CASE/p/A.java
+J $CASE/plugins/a.jar $CASE/c p.A
+X plugins=$CASE/plugins $classes app.App
+@expect contains SELF loaded
+
+@case circular-dependency-loads-both
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "circ-a"; }
+|   public String[] depends() { return new String[] {"circ-b"}; }
+|   public void init(PluginContext x) { System.out.println("CIRCA loaded"); }
+| }
+F $CASE/p2/B.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "circ-b"; }
+|   public String[] depends() { return new String[] {"circ-a"}; }
+|   public void init(PluginContext x) { System.out.println("CIRCB loaded"); }
+| }
+C $CASE/c1 $CASE/p1/A.java
+C $CASE/c2 $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/c1 p1.A
+J $CASE/plugins/b.jar $CASE/c2 p2.B
+X plugins=$CASE/plugins $classes app.App
+@expect contains CIRCA loaded
+@expect contains CIRCB loaded
+
+@case same-file-name-in-both-lib-dirs
+F $CASE/pv/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String v() { return "private"; } }
+F $CASE/sh/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String v() { return "shared"; } }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "bothdirs"; }
+|   public void init(PluginContext c) { System.out.println("BOTHDIR=" + rogue.Dep.v()); }
+| }
+C $CASE/cpv $CASE/pv/rogue/Dep.java
+C $CASE/csh $CASE/sh/rogue/Dep.java
+C $CASE/c $CASE/p/P.java +$CASE/cpv
+J $CASE/plugins/p.jar $CASE/c p.P
+E cd $CASE && mkdir -p plugins/lib/p plugins/lib && jar cf plugins/lib/p/same.jar -C cpv . && jar cf plugins/lib/same.jar -C csh .
+X plugins=$CASE/plugins $classes app.App
+@expect contains BOTHDIR=private
+
+@case shared-lib-one-url-per-plugin
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "u1"; }
+|   public void init(PluginContext c) { System.out.println("U1 " + System.identityHashCode(rogue.Dep.class)); }
+| }
+F $CASE/p2/B.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "u2"; }
+|   public void init(PluginContext c) { System.out.println("U2 " + System.identityHashCode(rogue.Dep.class)); }
+| }
+F $CASE/sh/rogue/Dep.java
+| package rogue;
+| public class Dep { }
+C $CASE/csh $CASE/sh/rogue/Dep.java
+C $CASE/c1 $CASE/p1/A.java +$CASE/csh
+C $CASE/c2 $CASE/p2/B.java +$CASE/csh
+J $CASE/plugins/a.jar $CASE/c1 p1.A
+J $CASE/plugins/b.jar $CASE/c2 p2.B
+E cd $CASE && mkdir -p plugins/lib && jar cf plugins/lib/shared.jar -C csh .
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(grep -o 'U[12] [0-9]*' case.log | cut -d' ' -f2 | sort -u | wc -l) = 2

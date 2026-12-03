@@ -1,0 +1,689 @@
+# Compatibility edges: the version comparisons that accept or refuse a
+# plugin, the checksum that gates a jar, and the version rules that only warn.
+# 
+# Each case is one boundary of the semver-like comparison the agent implements.
+
+@case min-agent-equal-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-eq"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-eq"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-eq
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=1.0.0-SNAPSHOT
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED min-eq
+
+@case min-agent-major-too-new
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-new"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-new"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-new
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=2.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains requires agent version >= 2.0.0
+@expect absent LOADED min-new
+
+@case min-agent-lower-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-low"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-low"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-low
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=0.9.9
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED min-low
+
+@case min-agent-with-suffix
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-suf"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-suf"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-suf
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=1.0.0-alpha
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED min-suf
+
+@case min-agent-empty-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-empty"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-empty"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-empty
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED min-empty
+
+@case min-agent-non-numeric
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "min-nn"; }
+|   public void init(PluginContext x) { System.out.println("LOADED min-nn"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=min-nn
+| plugin.version=1.0.0
+| plugin.minimumAgentVersion=abc
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED min-nn
+
+@case api-version-older-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-old"; }
+|   public void init(PluginContext x) { System.out.println("LOADED api-old"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=api-old
+| plugin.version=1.0.0
+| plugin.apiVersion=0.9.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED api-old
+
+@case api-version-equal-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-eq"; }
+|   public void init(PluginContext x) { System.out.println("LOADED api-eq"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=api-eq
+| plugin.version=1.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED api-eq
+
+@case api-version-newer-refused
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-new"; }
+|   public void init(PluginContext x) { System.out.println("LOADED api-new"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=api-new
+| plugin.version=1.0.0
+| plugin.apiVersion=1.1.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains was built against plugin contract 1.1.0
+@expect absent LOADED api-new
+
+@case api-version-malformed-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-bad"; }
+|   public void init(PluginContext x) { System.out.println("LOADED api-bad"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=api-bad
+| plugin.version=1.0.0
+| plugin.apiVersion=not.a.version
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED api-bad
+
+@case format-ok-1
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1
+| plugin.version=1
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1
+@expect absent invalid version format
+
+@case format-ok-1-0
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1-0"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1-0"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1-0
+| plugin.version=1.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1-0
+@expect absent invalid version format
+
+@case format-ok-1-0-0-0
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1-0-0-0"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1-0-0-0"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1-0-0-0
+| plugin.version=1.0.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1-0-0-0
+@expect absent invalid version format
+
+@case format-ok-1-0-0-SNAPSHOT
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1-0-0-SNAPSHOT"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1-0-0-SNAPSHOT"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1-0-0-SNAPSHOT
+| plugin.version=1.0.0-SNAPSHOT
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1-0-0-SNAPSHOT
+@expect absent invalid version format
+
+@case format-ok-1-0-0plusbuild-7
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1-0-0plusbuild-7"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1-0-0plusbuild-7"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1-0-0plusbuild-7
+| plugin.version=1.0.0+build.7
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1-0-0plusbuild-7
+@expect absent invalid version format
+
+@case format-ok-1-0-0-beta-1
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-ok-1-0-0-beta-1"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-ok-1-0-0-beta-1"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-ok-1-0-0-beta-1
+| plugin.version=1.0.0-beta.1
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-ok-1-0-0-beta-1
+@expect absent invalid version format
+
+@case format-warn-v1-0-0
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-warn-v1-0-0"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-warn-v1-0-0"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-warn-v1-0-0
+| plugin.version=v1.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-warn-v1-0-0
+@expect contains Plugin 'format-warn-v1-0-0' has invalid version format
+
+@case format-warn-1-0-0-0-0
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-warn-1-0-0-0-0"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-warn-1-0-0-0-0"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-warn-1-0-0-0-0
+| plugin.version=1.0.0.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-warn-1-0-0-0-0
+@expect contains Plugin 'format-warn-1-0-0-0-0' has invalid version format
+
+@case format-warn-latest
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "format-warn-latest"; }
+|   public void init(PluginContext x) { System.out.println("LOADED format-warn-latest"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=format-warn-latest
+| plugin.version=latest
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED format-warn-latest
+@expect contains Plugin 'format-warn-latest' has invalid version format
+
+@case older-second-skipped
+F $CASE/p1/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT NEW"); }
+| }
+C $CASE/c1 $CASE/p1/P1.java
+J $CASE/plugins/1.jar $CASE/c1 p.P1
+P
+| plugin.name=same
+| plugin.version=2.0.0
+| plugin.apiVersion=1.0.0
+F $CASE/p2/P2.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P2 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT OLD"); }
+| }
+C $CASE/c2 $CASE/p2/P2.java
+J $CASE/plugins/2.jar $CASE/c2 p.P2
+P
+| plugin.name=same
+| plugin.version=1.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains INIT NEW
+@expect contains v1.0.0 is older than the loaded v2.0.0
+
+@case newer-second-supersedes
+F $CASE/p1/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT OLD"); }
+| }
+C $CASE/c1 $CASE/p1/P1.java
+J $CASE/plugins/1.jar $CASE/c1 p.P1
+P
+| plugin.name=same
+| plugin.version=1.0.0
+| plugin.apiVersion=1.0.0
+F $CASE/p2/P2.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P2 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT NEW"); }
+| }
+C $CASE/c2 $CASE/p2/P2.java
+J $CASE/plugins/2.jar $CASE/c2 p.P2
+P
+| plugin.name=same
+| plugin.version=2.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains INIT OLD
+@expect contains INIT NEW
+@expect contains supersedes existing v1.0.0
+
+@case equal-version-loads-both
+F $CASE/p1/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT ONE"); }
+| }
+C $CASE/c1 $CASE/p1/P1.java
+J $CASE/plugins/1.jar $CASE/c1 p.P1
+P
+| plugin.name=same
+| plugin.version=1.0.0
+| plugin.apiVersion=1.0.0
+F $CASE/p2/P2.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P2 extends AbstractPlugin {
+|   public String name() { return "same"; }
+|   public void init(PluginContext x) { System.out.println("INIT TWO"); }
+| }
+C $CASE/c2 $CASE/p2/P2.java
+J $CASE/plugins/2.jar $CASE/c2 p.P2
+P
+| plugin.name=same
+| plugin.version=1.0.0
+| plugin.apiVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains INIT ONE
+@expect contains INIT TWO
+@expect contains also provided by another
+
+@case sha256-match-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sha"; }
+|   public void init(PluginContext x) { System.out.println("SHA loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+P
+| plugin.name=sha
+| plugin.version=1.0.0
+| plugin.sha256=PLACEHOLDER
+F $CASE/digest.py
+| import hashlib, sys, zipfile
+F $CASE/digest.py
+| import hashlib, sys, zipfile
+| jar, mode = sys.argv[1], sys.argv[2]
+| z = zipfile.ZipFile(jar)
+| names = sorted(n for n in z.namelist() if not n.endswith('/') and n != 'META-INF/weaver-girl-plugin.properties')
+| d = hashlib.sha256()
+| for n in names:
+|     d.update(n.encode())
+|     d.update(b'\0')
+|     d.update(z.read(n))
+| digest = d.hexdigest() if mode == 'right' else 'deadbeef'
+| z.close()
+| with zipfile.ZipFile(jar, 'a') as out:
+|     out.writestr('META-INF/weaver-girl-plugin.properties', 'plugin.name=sha\nplugin.version=1.0.0\nplugin.sha256=' + digest + '\n')
+E cd $CASE && python3 digest.py plugins/s.jar right
+X plugins=$CASE/plugins $classes app.App
+@expect contains SHA loaded
+@expect absent SHA-256 mismatch
+
+@case sha256-mismatch-refused
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sha"; }
+|   public void init(PluginContext x) { System.out.println("SHA loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+P
+| plugin.name=sha
+| plugin.version=1.0.0
+| plugin.sha256=PLACEHOLDER
+F $CASE/digest.py
+| import hashlib, sys, zipfile
+F $CASE/digest.py
+| import hashlib, sys, zipfile
+| jar, mode = sys.argv[1], sys.argv[2]
+| z = zipfile.ZipFile(jar)
+| names = sorted(n for n in z.namelist() if not n.endswith('/') and n != 'META-INF/weaver-girl-plugin.properties')
+| d = hashlib.sha256()
+| for n in names:
+|     d.update(n.encode())
+|     d.update(b'\0')
+|     d.update(z.read(n))
+| digest = d.hexdigest() if mode == 'right' else 'deadbeef'
+| z.close()
+| with zipfile.ZipFile(jar, 'a') as out:
+|     out.writestr('META-INF/weaver-girl-plugin.properties', 'plugin.name=sha\nplugin.version=1.0.0\nplugin.sha256=' + digest + '\n')
+E cd $CASE && python3 digest.py plugins/s.jar wrong
+X plugins=$CASE/plugins $classes app.App
+@expect contains SHA-256 mismatch
+@expect absent SHA loaded
+
+@case checksum-before-contract
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "both"; }
+|   public void init(PluginContext x) { System.out.println("BOTH loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/b.jar $CASE/c p.P
+P
+| plugin.name=both
+| plugin.version=1.0.0
+| plugin.apiVersion=9.0.0
+| plugin.sha256=0000
+X plugins=$CASE/plugins $classes app.App
+@expect contains SHA-256 mismatch
+@expect absent BOTH loaded
+@expect absent was built against plugin contract
+
+@case both-contract-fields-checked
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "twofields"; }
+|   public void init(PluginContext x) { System.out.println("TF loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/t.jar $CASE/c p.P
+P
+| plugin.name=twofields
+| plugin.version=1.0.0
+| plugin.apiVersion=0.9.0
+| plugin.minimumAgentVersion=2.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect absent TF loaded
+@expect contains requires agent version >= 2.0.0
+
+@case no-metadata-loads-unchecked
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "nodata"; }
+|   public void init(PluginContext x) { System.out.println("NODATA loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/n.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains NODATA loaded
+
+@case api-version-empty-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-empty"; }
+|   public void init(PluginContext x) { System.out.println("LOADED api-empty"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=api-empty
+| plugin.version=1.0.0
+| plugin.apiVersion=
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED api-empty
+
+@case zero-major-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "zero"; }
+|   public void init(PluginContext x) { System.out.println("LOADED zero"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=zero
+| plugin.version=0.1.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED zero
+
+@case huge-version-loads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "huge"; }
+|   public void init(PluginContext x) { System.out.println("LOADED huge"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=huge
+| plugin.version=999999.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED huge
+
+@case plus-suffix-compares-core
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "plus"; }
+|   public void init(PluginContext x) { System.out.println("LOADED plus"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+P
+| plugin.name=plus
+| plugin.version=1.0.0+build.9
+| plugin.minimumAgentVersion=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains LOADED plus

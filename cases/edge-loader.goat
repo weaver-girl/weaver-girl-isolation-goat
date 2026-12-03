@@ -1,0 +1,444 @@
+# Loader edges: what decides a jar is a plugin at all, how a capability
+# name is derived, which lib/ directory a plugin may read, and what a jar that carries the agent's own
+# classes does to the run.
+# 
+# Each case is one JVM launch; a policy that answer any of these wrong fails at least one assertion.
+
+@case marker-disables-one-keeps-other
+F $CASE/p/One.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class One extends AbstractPlugin {
+|   public String name() { return "one"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[one] fired")).build());
+|   }
+| }
+C $CASE/c1 $CASE/p/One.java
+J $CASE/plugins/weaver-girl-plugin-demo-1.0.0.jar $CASE/c1 p.One
+E cd $CASE && mkdir -p m/META-INF && printf 'demo\n' > m/META-INF/weavergirl-capabilities && jar uf plugins/weaver-girl-plugin-demo-1.0.0.jar -C m META-INF
+F $CASE/p/Two.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Two extends AbstractPlugin {
+|   public String name() { return "two"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[two] fired")).build());
+|   }
+| }
+C $CASE/c2 $CASE/p/Two.java
+J $CASE/plugins/plain.jar $CASE/c2 p.Two
+X plugins=$CASE/plugins,disabledPlugins=demo $classes app.App
+@expect absent [one] fired
+@expect contains [two] fired
+@expect contains Capability [demo] disabled
+
+@case marker-wins-over-file-name
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "marker"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[m] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/weaver-girl-plugin-kafka-1.0.0.jar $CASE/c p.P0
+E cd $CASE && mkdir -p m/META-INF && printf 'servlet\n' > m/META-INF/weavergirl-capabilities && jar uf plugins/weaver-girl-plugin-kafka-1.0.0.jar -C m META-INF
+X plugins=$CASE/plugins,disabledPlugins=servlet $classes app.App
+@expect absent [m] fired
+@expect contains Capability [servlet] disabled
+
+@case derived-name-cuts-at-digit-token
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "derived"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[dv] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/weaver-girl-runtime-metrics-1.0.0.jar $CASE/c p.P0
+X plugins=$CASE/plugins,disabledPlugins=metrics $classes app.App
+@expect absent [dv] fired
+@expect contains Capability [metrics] disabled
+
+@case unprefixed-jar-always-selected
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "unprefixed"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[un] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/unprefixed.jar $CASE/c p.P0
+X plugins=$CASE/plugins,enabledPlugins=only $classes app.App
+@expect contains [un] fired
+
+@case marker-multi-name-disabled-all
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "multi"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[multi] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/weaver-girl-plugin-combo-2.0.0.jar $CASE/c p.P0
+E cd $CASE && mkdir -p m/META-INF && printf 'a\nb\n' > m/META-INF/weavergirl-capabilities && jar uf plugins/weaver-girl-plugin-combo-2.0.0.jar -C m META-INF
+E cd $CASE && printf 'disabledPlugins:\n  - a\n  - b\n' > weaver.yml
+X plugins=$CASE/plugins,config=$CASE/weaver.yml $classes app.App
+@expect absent [multi] fired
+@expect contains Capability [a, b] disabled
+
+@case marker-multi-name-disabled-partial-kept
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "half"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[half] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/weaver-girl-plugin-combo2-2.0.0.jar $CASE/c p.P0
+E cd $CASE && mkdir -p m/META-INF && printf 'a\nb\n' > m/META-INF/weavergirl-capabilities && jar uf plugins/weaver-girl-plugin-combo2-2.0.0.jar -C m META-INF
+E cd $CASE && printf 'disabledPlugins:\n  - a\n' > weaver.yml
+X plugins=$CASE/plugins,config=$CASE/weaver.yml $classes app.App
+@expect contains [half] fired
+
+@case allowlist-keeps-only-named
+F $CASE/p/P0.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P0 extends AbstractPlugin {
+|   public String name() { return "dropped"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[drop] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P0.java
+J $CASE/plugins/weaver-girl-plugin-metrics-1.0.0.jar $CASE/c p.P0
+F $CASE/p/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "kept"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[keep] fired")).build());
+|   }
+| }
+C $CASE/c2 $CASE/p/P1.java
+J $CASE/plugins/weaver-girl-plugin-jdbc-1.0.0.jar $CASE/c2 p.P1
+X plugins=$CASE/plugins,enabledPlugins=jdbc $classes app.App
+@expect contains [keep] fired
+@expect absent [drop] fired
+@expect contains Capability [metrics] not in enabledPlugins
+
+@case private-lib-wins-over-shared-same-name
+F $CASE/pv/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String v() { return "private"; } }
+F $CASE/sh/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String v() { return "shared"; } }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pv"; }
+|   public void init(PluginContext c) { System.out.println("LIB=" + rogue.Dep.v()); }
+| }
+C $CASE/cpv $CASE/pv/rogue/Dep.java
+C $CASE/csh $CASE/sh/rogue/Dep.java
+C $CASE/c $CASE/p/P.java +$CASE/cpv
+J $CASE/plugins/prod-1.0.0.jar $CASE/c p.P
+E cd $CASE && mkdir -p plugins/lib/prod && jar cf plugins/lib/prod/dependency-1.0.jar -C cpv . && jar cf plugins/lib/lib-1.0.jar -C csh .
+X plugins=$CASE/plugins $classes app.App
+@expect contains LIB=private
+
+@case private-lib-dir-for-other-name-not-read
+F $CASE/pv/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String v() { return "x"; } }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "other"; }
+|   public void init(PluginContext c) { System.out.println("LIB=" + rogue.Dep.v()); }
+| }
+C $CASE/cpv $CASE/pv/rogue/Dep.java
+C $CASE/c $CASE/p/P.java +$CASE/cpv
+J $CASE/plugins/mine.jar $CASE/c p.P
+E cd $CASE && mkdir -p plugins/lib/theirs && jar cf plugins/lib/theirs/dep.jar -C cpv .
+X plugins=$CASE/plugins $classes app.App
+@expect contains Failed to load plugin
+@expect contains missing dependency rogue.Dep
+
+@case shared-lib-one-class-object
+F $CASE/sh/rogue/Dep.java
+| package rogue;
+| public class Dep { public static String tag() { return "s"; } }
+F $CASE/p1/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "sa"; }
+|   public void init(PluginContext c) { System.out.println("HA " + System.identityHashCode(rogue.Dep.class)); }
+| }
+F $CASE/p2/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "sb"; }
+|   public void init(PluginContext c) { System.out.println("HB " + System.identityHashCode(rogue.Dep.class)); }
+| }
+C $CASE/csh $CASE/sh/rogue/Dep.java
+C $CASE/c1 $CASE/p1/A.java +$CASE/csh
+C $CASE/c2 $CASE/p2/B.java +$CASE/csh
+J $CASE/plugins/a.jar $CASE/c1 p.A
+J $CASE/plugins/b.jar $CASE/c2 p.B
+E cd $CASE && mkdir -p plugins/lib && jar cf plugins/lib/shared-1.0.jar -C csh .
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(grep -o 'H[AB] [0-9]*' case.log | cut -d' ' -f2 | sort -u | wc -l) = 1
+
+@case jar-bundles-api-refused
+F $CASE/s/com/github/cc11001100/weavergirl/api/plugin/Fake.java
+| package com.github.cc11001100.weavergirl.api.plugin;
+| public class Fake { }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "api-copy"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[api] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/bad.jar $CASE/c p.P
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx s/com/github/cc11001100/weavergirl/api/plugin/Fake.java && jar uf plugins/bad.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin bundles classes the agent already provides
+@expect contains com.github.cc11001100.weavergirl.api.plugin.Fake
+@expect absent [api] fired
+
+@case jar-bundles-asm-refused
+F $CASE/s/org/objectweb/asm/ClassReader.java
+| package org.objectweb.asm;
+| public class ClassReader { }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "asm-copy"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[asm] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/asm.jar $CASE/c p.P
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx s/org/objectweb/asm/ClassReader.java && jar uf plugins/asm.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains org.objectweb.asm.ClassReader
+@expect absent [asm] fired
+
+@case similar-package-name-allowed
+F $CASE/s/com/github/cc11001100/weavergirl/apisample/X.java
+| package com.github.cc11001100.weavergirl.apisample;
+| public class X { public static String t() { return "ok"; } }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sim"; }
+|   public void init(PluginContext c) { System.out.println("SIM " + com.github.cc11001100.weavergirl.apisample.X.t()); }
+| }
+E javac --release 8 -d $CASE/fx $CASE/s/com/github/cc11001100/weavergirl/apisample/X.java
+C $CASE/c2 $CASE/p/P.java +$CASE/fx
+J $CASE/plugins/sim.jar $CASE/c2 p.P
+E cd $CASE && jar uf plugins/sim.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains SIM ok
+@expect contains loaded successfully
+
+@case jar-unchanged-not-loaded-twice
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "once"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[once] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/once.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect count 1 Loading plugin: once
+@expect contains [once] fired
+
+@case jar-replaced-unloads-old
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "v1"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[v1] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/swap.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [v1] fired
+
+@case empty-plugin-dir
+X plugins=$CASE/plugins $classes app.App
+@expect contains No plugin JARs found
+@expect contains APP ping=1
+
+@case plugin-path-is-file
+F $CASE/notadir/plugins
+| not a directory
+X plugins=$CASE/notadir/plugins $classes app.App
+@expect contains Plugin directory does not exist
+@expect contains APP ping=1
+
+@case jar-with-trailing-bytes
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "tail"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[tail] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/tail.jar $CASE/c p.P
+E cd $CASE && printf 'trailing-garbage' >> plugins/tail.jar
+X plugins=$CASE/plugins $classes app.App
+@expect contains [tail] fired
+
+@case jar-without-directory-entries
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "nodir"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[nodir] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/nodir.jar $CASE/c p.P
+E cd $CASE && zip -q -D plugins/nodir.jar -j c/p/P.class
+X plugins=$CASE/plugins $classes app.App
+@expect contains [nodir] fired
+
+@case jar-with-unicode-file-name
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "uni"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[uni] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/插件.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [uni] fired
+@expect contains 插件.jar
+
+@case file-name-does-not-name-plugin
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "really"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[n] fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/zothername-1.0.0.jar $CASE/c p.P
+P
+| plugin.name=really
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains Loading plugin: really
+@expect contains [n] fired

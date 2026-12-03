@@ -1,0 +1,815 @@
+# Weaving edges: matcher shapes, advice composition, and the run-time
+# semantics a plugin's interceptor sees.
+# 
+# Each case asserts one documented behaviour of the advice chain: which members a matcher selects, what
+# skip and proceed do, and what an exit callback sees.
+
+@case class-match-exact
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-exact"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[exact] " + inv.getMethodName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [exact] ping
+@expect contains APP ping=1
+
+@case class-match-pattern-anchored
+F $CASE/app/Foo.java
+| package app;
+| public class Foo { public static void go() { System.out.println("FOO"); } }
+F $CASE/app/FooMain.java
+| package app;
+| public class FooMain { public static void main(String[] a) { Foo.go(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-pat"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptClassPattern("app\\.Foo$").method("go")
+|       .before(inv -> System.out.println("[pat] hit")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Foo.java app/FooMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.FooMain
+@expect contains [pat] hit
+
+@case class-match-subclass
+F $CASE/app/BaseSvc.java
+| package app;
+| public class BaseSvc { public void run() { System.out.println("BASE run"); } }
+F $CASE/app/ChildSvc.java
+| package app;
+| public class ChildSvc extends BaseSvc { }
+F $CASE/app/SubMain.java
+| package app;
+| public class SubMain { public static void main(String[] a) { new ChildSvc().run(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-sub"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptSubclassOf("app.BaseSvc").method("run")
+|       .before(inv -> System.out.println("[sub] " + inv.getTargetClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/BaseSvc.java app/ChildSvc.java app/SubMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.SubMain
+@expect contains [sub] BaseSvc
+@expect contains BASE run
+
+@case class-match-implementing
+F $CASE/app/Svc.java
+| package app;
+| public interface Svc { void run(); }
+F $CASE/app/SvcImpl.java
+| package app;
+| public class SvcImpl implements Svc { public void run() { System.out.println("IMPL run"); } }
+F $CASE/app/ImplMain.java
+| package app;
+| public class ImplMain { public static void main(String[] a) { new SvcImpl().run(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-impl"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptImplementing("app.Svc").method("run")
+|       .before(inv -> System.out.println("[impl] " + inv.getTargetClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Svc.java app/SvcImpl.java app/ImplMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.ImplMain
+@expect contains [impl] SvcImpl
+@expect contains IMPL run
+
+@case method-pattern-selects-two
+F $CASE/app/Multi.java
+| package app;
+| public class Multi { public void one() { System.out.println("ONE"); } public void two() { System.out.println("TWO"); } public void three() { } }
+F $CASE/app/MultiMain.java
+| package app;
+| public class MultiMain { public static void main(String[] a) { Multi m = new Multi(); m.one(); m.two(); m.three(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-mtp"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Multi").methodPattern("(one|two)")
+|       .before(inv -> System.out.println("[mtp] " + inv.getMethodName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Multi.java app/MultiMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.MultiMain
+@expect contains [mtp] one
+@expect contains [mtp] two
+@expect count 2 [mtp]
+
+@case any-method-covers-all
+F $CASE/app/Any.java
+| package app;
+| public class Any { public void a() { } public void b() { } public static void c() { } }
+F $CASE/app/AnyMain.java
+| package app;
+| public class AnyMain { public static void main(String[] a) { Any o = new Any(); o.a(); o.b(); Any.c(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-any"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Any").anyMethod()
+|       .before(inv -> System.out.println("[any] " + inv.getMethodName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Any.java app/AnyMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.AnyMain
+@expect contains [any] a
+@expect contains [any] b
+@expect contains [any] c
+
+@case overloads-share-matcher
+F $CASE/app/Ov.java
+| package app;
+| public class Ov { public static void go() { } public static void go(int x) { } }
+F $CASE/app/OvMain.java
+| package app;
+| public class OvMain { public static void main(String[] a) { Ov.go(); Ov.go(7); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "m-ov"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Ov").method("go")
+|       .before(inv -> System.out.println("[ov] argc=" + inv.getArguments().length)).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Ov.java app/OvMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.OvMain
+@expect contains [ov] argc=0
+@expect contains [ov] argc=1
+
+@case before-skip-and-answer
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-skip"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> {
+|       inv.skipMethod(); inv.setReturnValue(42);
+|       System.out.println("[skip] answered"); }).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [skip] answered
+@expect contains APP ping=42
+
+@case around-no-proceed-skips
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-arn"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").around(inv -> {
+|       System.out.println("[arn] no-proceed"); inv.setReturnValue(5); }).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [arn] no-proceed
+@expect contains APP ping=5
+
+@case around-proceed-runs-body
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-arp"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").around(inv -> {
+|       System.out.println("[arp] before"); inv.proceed(); System.out.println("[arp] after"); }).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [arp] before
+@expect contains [arp] after
+@expect contains APP ping=1
+
+@case around-observe-runs-body
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-obs"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").around(
+|       inv -> System.out.println("[obs] enter"), inv -> System.out.println("[obs] exit")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [obs] enter
+@expect contains [obs] exit
+@expect contains APP ping=1
+
+@case on-exception-sees-throwable
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-ex"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Boom").method("run").onException(inv ->
+|       System.out.println("[ex] " + inv.getThrowable().getMessage())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.Boom
+@expect contains [ex] boom
+@expect contains Exception in thread "main" java.lang.IllegalStateException: boom
+
+@case exception-suppressed-returns-value
+F $CASE/app/BoomMain.java
+| package app;
+| public class BoomMain { public static void main(String[] a) { System.out.println("RC=" + Boom.run()); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-sup"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Boom").method("run").onException(inv -> {
+|       inv.suppressException(); inv.setReturnValue(0); System.out.println("[sup] caught"); }).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $classes app/BoomMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.BoomMain
+@expect contains [sup] caught
+@expect contains RC=0
+
+@case after-normal-path-only
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-aft"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").after(inv ->
+|       System.out.println("[aft] ret=" + inv.getReturnValue())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [aft] ret=1
+
+@case one-definition-three-callbacks
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-three"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[3] before"))
+|       .after(inv -> System.out.println("[3] after"))
+|       .onException(inv -> System.out.println("[3] exception")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect count 1 [3] before
+@expect count 1 [3] after
+@expect count 1 Transformed class: app.Target
+
+@case priority-order-before
+F $CASE/p1/A.java
+| package pa;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "pa"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step").before(inv ->
+|       System.out.println("[low] first")).priority(-3).build());
+|   }
+| }
+F $CASE/p2/B.java
+| package pb;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "pb"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step").before(inv ->
+|       System.out.println("[high] second")).priority(9).build());
+|   }
+| }
+C $CASE/ca $CASE/p1/A.java
+C $CASE/cb $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/ca pa.A
+J $CASE/plugins/b.jar $CASE/cb pb.B
+X plugins=$CASE/plugins $classes app.OrderInvoker
+@expect contains [low] first
+@expect contains [high] second
+
+@case same-priority-registration-order
+F $CASE/p1/A.java
+| package pa;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "sa"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[r1]")).priority(0).build());
+|   }
+| }
+F $CASE/p2/B.java
+| package pb;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "sb"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[r2]")).priority(0).build());
+|   }
+| }
+C $CASE/ca $CASE/p1/A.java
+C $CASE/cb $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/ca pa.A
+J $CASE/plugins/b.jar $CASE/cb pb.B
+X plugins=$CASE/plugins $classes app.OrderInvoker
+@expect contains [r1]
+@expect contains [r2]
+
+@case two-named-definitions-one-method
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "twodef"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").name("d1")
+|       .before(inv -> System.out.println("[two] one")).build());
+|     r.register(intercept("app.Target").method("ping").name("d2")
+|       .before(inv -> System.out.println("[two] two")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [two] one
+@expect contains [two] two
+
+@case same-name-last-wins
+F $CASE/p1/A.java
+| package pa;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class A extends AbstractPlugin {
+|   public String name() { return "na"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").name("shared")
+|       .before(inv -> System.out.println("[A] fired")).build());
+|   }
+| }
+F $CASE/p2/B.java
+| package pb;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class B extends AbstractPlugin {
+|   public String name() { return "nb"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").name("shared")
+|       .before(inv -> System.out.println("[B] fired")).build());
+|   }
+| }
+C $CASE/ca $CASE/p1/A.java
+C $CASE/cb $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/ca pa.A
+J $CASE/plugins/b.jar $CASE/cb pb.B
+X plugins=$CASE/plugins $classes app.App
+@expect count 1 fired
+@expect contains [B] fired
+@expect absent [A] fired
+
+@case interceptor-throw-is-contained
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-throw"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> {
+|       System.out.println("[throw] entering"); throw new RuntimeException("plugin boom"); }).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [throw] entering
+@expect contains failed in before: plugin boom
+@expect contains APP ping=1
+@expect absent Exception in thread
+
+@case plugin-own-class-not-woven
+F $CASE/p/Helper.java
+| package wp;
+| public class Helper { public static void call() { System.out.println("HELPER call"); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-own"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptClassPattern("app\\.Target$").anyMethod()
+|       .before(inv -> System.out.println("[own] " + inv.getTargetClass().getName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/Helper.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect absent [own] wp.
+@expect contains [own] app.Target
+
+@case subclass-target-woven-without-linkage
+F $CASE/app/Base.java
+| package app;
+| public abstract class Base { public void run() { System.out.println("RUN"); } }
+F $CASE/app/Child.java
+| package app;
+| public class Child extends Base { }
+F $CASE/app/ChildMain.java
+| package app;
+| public class ChildMain { public static void main(String[] a) { new Child().run(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-sub"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptSubclassOf("app.Base").method("run")
+|       .before(inv -> System.out.println("[sub] " + inv.getTargetClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Base.java app/Child.java app/ChildMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.ChildMain
+@expect contains [sub] Base
+@expect contains RUN
+@expect absent LinkageError
+
+@case interface-target-woven-without-linkage
+F $CASE/app/SvcI.java
+| package app;
+| public interface SvcI { void run(); }
+F $CASE/app/SvcShell.java
+| package app;
+| public class SvcShell implements SvcI { public void run() { System.out.println("SHELL run"); } }
+F $CASE/app/ShellMain.java
+| package app;
+| public class ShellMain { public static void main(String[] a) { new SvcShell().run(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-iface"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptImplementing("app.SvcI").method("run")
+|       .before(inv -> System.out.println("[iface] " + inv.getTargetClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/SvcI.java app/SvcShell.java app/ShellMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.ShellMain
+@expect contains [iface] SvcShell
+@expect contains SHELL run
+@expect absent LinkageError
+
+@case annotation-target-woven-without-linkage
+F $CASE/app/Mark.java
+| package app;
+| import java.lang.annotation.*;
+| @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE) public @interface Mark {}
+F $CASE/app/Marked.java
+| package app;
+| @Mark public class Marked { public void go() { System.out.println("MARKED go"); } }
+F $CASE/app/MarkMain.java
+| package app;
+| public class MarkMain { public static void main(String[] a) { new Marked().go(); } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-ann"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(interceptAnnotated("app.Mark").method("go")
+|       .before(inv -> System.out.println("[ann] " + inv.getTargetClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Mark.java app/Marked.java app/MarkMain.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.MarkMain
+@expect contains [ann] Marked
+@expect contains MARKED go
+@expect absent LinkageError
+
+@case plugin-own-class-woven-when-named
+F $CASE/p/Twin.java
+| package twin;
+| public class Twin { public static int value() { return 5; } }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-twin"; }
+|   public void init(PluginContext c) { System.out.println("[twin] own=" + twin.Twin.value()); }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("twin.Twin").method("value")
+|       .before(inv -> System.out.println("[twin] woven " + inv.getTargetClass().getClassLoader().getClass().getSimpleName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/Twin.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains [twin] own=5
+
+@case jdk-class-not-woven
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-jdk"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("java.util.ArrayList").anyMethod()
+|       .before(inv -> System.out.println("[jdk] woven")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains APP ping=1
+@expect absent [jdk] woven
+
+@case interceptor-on-second-thread
+F $CASE/app/Threaded.java
+| package app;
+| public class Threaded {
+|   public static void main(String[] a) throws Exception {
+|     Thread t = new Thread(() -> System.out.println("THREAD ping=" + Target.ping()));
+|     t.start(); t.join();
+|     System.out.println("MAIN ping=" + Target.ping());
+|   }
+| }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-thr"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("[thr] " + Thread.currentThread().getName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $classes app/Threaded.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Threaded
+@expect contains [thr] Thread-
+@expect contains MAIN ping=1
+
+@case recursion-fires-per-call
+F $CASE/app/Rec.java
+| package app;
+| public class Rec {
+|   public static int down(int n) { return n == 0 ? 0 : 1 + down(n - 1); }
+|   public static void main(String[] a) { System.out.println("REC=" + down(3)); }
+| }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-rec"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Rec").method("down")
+|       .before(inv -> System.out.println("[rec]")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Rec.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Rec
+@expect contains REC=3
+@expect count 4 [rec]
+
+@case instance-target-visible
+F $CASE/app/Inst.java
+| package app;
+| public class Inst {
+|   public String who() { return "me"; }
+|   public static void main(String[] a) { System.out.println("INST=" + new Inst().who()); }
+| }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-inst"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Inst").method("who")
+|       .before(inv -> System.out.println("[inst] target=" + inv.getTarget() + " class=" + inv.getTargetClass().getName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Inst.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Inst
+@expect contains [inst] target=app.Inst@
+@expect contains class=app.Inst
+
+@case nested-class-target
+F $CASE/app/Outer.java
+| package app;
+| public class Outer {
+|   public static class Inner { public void go() { System.out.println("INNER go"); } }
+|   public static void main(String[] a) { new Inner().go(); }
+| }
+F $CASE/p/P.java
+| package wp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "w-nest"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Outer$Inner").method("go")
+|       .before(inv -> System.out.println("[nest] " + inv.getTargetClass().getName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c wp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Outer.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Outer
+@expect contains [nest] app.Outer$Inner
+@expect contains INNER go
+
+@case four-plugins-priority-order
+F $CASE/p1/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "m1"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[m1]")).priority(1).build());
+|   }
+| }
+C $CASE/c1 $CASE/p1/P1.java
+J $CASE/plugins/p1.jar $CASE/c1 p.P1
+F $CASE/p2/P2.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P2 extends AbstractPlugin {
+|   public String name() { return "m2"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[m2]")).priority(2).build());
+|   }
+| }
+C $CASE/c2 $CASE/p2/P2.java
+J $CASE/plugins/p2.jar $CASE/c2 p.P2
+F $CASE/p3/P3.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P3 extends AbstractPlugin {
+|   public String name() { return "m3"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[m3]")).priority(3).build());
+|   }
+| }
+C $CASE/c3 $CASE/p3/P3.java
+J $CASE/plugins/p3.jar $CASE/c3 p.P3
+F $CASE/p4/P4.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P4 extends AbstractPlugin {
+|   public String name() { return "m4"; }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Order").method("step")
+|       .before(inv -> System.out.println("[m4]")).priority(4).build());
+|   }
+| }
+C $CASE/c4 $CASE/p4/P4.java
+J $CASE/plugins/p4.jar $CASE/c4 p.P4
+X plugins=$CASE/plugins $classes app.OrderInvoker
+@expect contains [m1]
+@expect contains [m2]
+@expect contains [m3]
+@expect contains [m4]
+@expect eq $(grep -n '\[m1\]' case.log | cut -d: -f1) -lt $(grep -n '\[m4\]' case.log | cut -d: -f1) = 1

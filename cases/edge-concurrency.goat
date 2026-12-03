@@ -1,0 +1,176 @@
+# Concurrency edges: one plugin's interceptor under contention, and a
+# pair of plugins driven concurrently.
+# 
+# The contract is that every call is observed exactly once.
+
+@case one-thread
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "t1"; }
+|   static final java.util.concurrent.atomic.AtomicInteger N = new java.util.concurrent.atomic.AtomicInteger();
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> N.incrementAndGet()).build());
+|   }
+|   public void destroy() { System.out.println("COUNT t1=" + N.get()); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+F $CASE/app/Stress.java
+| package app;
+| public class Stress {
+|   public static void main(String[] a) throws Exception {
+|     Thread[] ts = new Thread[1];
+|     for (int i = 0; i < ts.length; i++) { ts[i] = new Thread(() -> { for (int j = 0; j < 100; j++) Target.ping(); }); ts[i].start(); }
+|     for (Thread t : ts) t.join();
+|     System.out.println("STRESS done");
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API:$classes app/Stress.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Stress
+@expect contains STRESS done
+@expect contains COUNT t1=100
+
+@case four-threads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "t4"; }
+|   static final java.util.concurrent.atomic.AtomicInteger N = new java.util.concurrent.atomic.AtomicInteger();
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> N.incrementAndGet()).build());
+|   }
+|   public void destroy() { System.out.println("COUNT t4=" + N.get()); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+F $CASE/app/Stress.java
+| package app;
+| public class Stress {
+|   public static void main(String[] a) throws Exception {
+|     Thread[] ts = new Thread[4];
+|     for (int i = 0; i < ts.length; i++) { ts[i] = new Thread(() -> { for (int j = 0; j < 100; j++) Target.ping(); }); ts[i].start(); }
+|     for (Thread t : ts) t.join();
+|     System.out.println("STRESS done");
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API:$classes app/Stress.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Stress
+@expect contains STRESS done
+@expect contains COUNT t4=400
+
+@case sixteen-threads
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "t16"; }
+|   static final java.util.concurrent.atomic.AtomicInteger N = new java.util.concurrent.atomic.AtomicInteger();
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> N.incrementAndGet()).build());
+|   }
+|   public void destroy() { System.out.println("COUNT t16=" + N.get()); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+F $CASE/app/Stress.java
+| package app;
+| public class Stress {
+|   public static void main(String[] a) throws Exception {
+|     Thread[] ts = new Thread[16];
+|     for (int i = 0; i < ts.length; i++) { ts[i] = new Thread(() -> { for (int j = 0; j < 100; j++) Target.ping(); }); ts[i].start(); }
+|     for (Thread t : ts) t.join();
+|     System.out.println("STRESS done");
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API:$classes app/Stress.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Stress
+@expect contains STRESS done
+@expect contains COUNT t16=1600
+
+@case two-plugins-concurrent
+F $CASE/p1/P1.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P1 extends AbstractPlugin {
+|   public String name() { return "inter1"; }
+|   static final java.util.concurrent.atomic.AtomicInteger N = new java.util.concurrent.atomic.AtomicInteger();
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> N.incrementAndGet()).build());
+|   }
+|   public void destroy() { System.out.println("ICOUNT1=" + N.get()); }
+| }
+C $CASE/c1 $CASE/p1/P1.java
+J $CASE/plugins/p1.jar $CASE/c1 p.P1
+F $CASE/p2/P2.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P2 extends AbstractPlugin {
+|   public String name() { return "inter2"; }
+|   static final java.util.concurrent.atomic.AtomicInteger N = new java.util.concurrent.atomic.AtomicInteger();
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> N.incrementAndGet()).build());
+|   }
+|   public void destroy() { System.out.println("ICOUNT2=" + N.get()); }
+| }
+C $CASE/c2 $CASE/p2/P2.java
+J $CASE/plugins/p2.jar $CASE/c2 p.P2
+F $CASE/app/Stress2.java
+| package app;
+| public class Stress2 {
+|   public static void main(String[] a) throws Exception {
+|     Thread[] ts = new Thread[8];
+|     for (int i = 0; i < ts.length; i++) { ts[i] = new Thread(() -> { for (int j = 0; j < 50; j++) Target.ping(); }); ts[i].start(); }
+|     for (Thread t : ts) t.join();
+|     System.out.println("S2 done");
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API:$classes app/Stress2.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Stress2
+@expect contains S2 done
+@expect contains ICOUNT1=400
+@expect contains ICOUNT2=400
+
+@case background-thread-in-init
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "bg"; }
+|   public void init(PluginContext c) {
+|     Thread t = new Thread(() -> { try { Thread.sleep(200); } catch (Exception e) { return; }
+|       System.out.println("BG reported"); }, "bg"); t.setDaemon(true); t.start();
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/b.jar $CASE/c p.P
+F $CASE/app/Slow.java
+| package app;
+| public class Slow {
+|   public static void main(String[] a) throws Exception {
+|     Thread.sleep(600); System.out.println("SLOW done");
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Slow.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Slow
+@expect contains BG reported
+@expect contains SLOW done

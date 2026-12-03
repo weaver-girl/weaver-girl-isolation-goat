@@ -263,12 +263,20 @@ def run_group(path, only):
             check(st["case"])
 
     def block():
-        """Consume following '|' lines, return their text with the leading '| ' removed."""
+        """Consume following '|' lines, return their text with the leading '|' removed.
+
+        Only the marker and the single separator space are dropped: everything after it is the
+        file's content verbatim, so an indented line (Python, a shell here-document, a YAML list)
+        keeps its indentation instead of being flattened to column 0.
+        """
         nonlocal idx
         out = []
         j = idx
         while j < len(lines) and lines[j].startswith("|"):
-            out.append(lines[j][1:].lstrip(" ") if lines[j][1:2] == " " else lines[j][1:])
+            text = lines[j][1:]
+            if text.startswith(" "):
+                text = text[1:]
+            out.append(text)
             j += 1
         idx = j
         return "\n".join(out)

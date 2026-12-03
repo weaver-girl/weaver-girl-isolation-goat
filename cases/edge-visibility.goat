@@ -1,0 +1,604 @@
+# Visibility edges: the exact boundary of the parent-first set, the
+# child-first promise inside a plugin, and how resources resolve.
+# 
+# A policy that gets one prefix wrong either lets a plugin shadow the agent's own classes or hides a
+# class the plugin legitimately ships. Each case pins one boundary.
+
+@case parent-first-1
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf1"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("java.util.List", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF java.util.List " + tag);
+|     } catch (Throwable t) { System.out.println("PF java.util.List INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF java.util.List BOOT
+@expect contains APP ping=1
+
+@case parent-first-2
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf2"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("javax.naming.InitialContext", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF javax.naming.InitialContext " + tag);
+|     } catch (Throwable t) { System.out.println("PF javax.naming.InitialContext INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF javax.naming.InitialContext BOOT
+@expect contains APP ping=1
+
+@case parent-first-3
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf3"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("org.w3c.dom.Node", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF org.w3c.dom.Node " + tag);
+|     } catch (Throwable t) { System.out.println("PF org.w3c.dom.Node INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF org.w3c.dom.Node BOOT
+@expect contains APP ping=1
+
+@case parent-first-4
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf4"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("org.xml.sax.InputSource", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF org.xml.sax.InputSource " + tag);
+|     } catch (Throwable t) { System.out.println("PF org.xml.sax.InputSource INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF org.xml.sax.InputSource BOOT
+@expect contains APP ping=1
+
+@case parent-first-5
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf5"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.sun.net.httpserver.HttpServer", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF com.sun.net.httpserver.HttpServer " + tag);
+|     } catch (Throwable t) { System.out.println("PF com.sun.net.httpserver.HttpServer INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF com.sun.net.httpserver.HttpServer SELF
+@expect contains APP ping=1
+
+@case parent-first-6
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf6"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin " + tag);
+|     } catch (Throwable t) { System.out.println("PF com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin PARENT
+@expect contains APP ping=1
+
+@case parent-first-7
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pf7"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory", false, getClass().getClassLoader());
+|       ClassLoader l = k.getClassLoader();
+|       String tag = l == null ? "BOOT" : (l == AbstractPlugin.class.getClassLoader() ? "PARENT" : "SELF");
+|       System.out.println("PF com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory " + tag);
+|     } catch (Throwable t) { System.out.println("PF com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PF com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory PARENT
+@expect contains APP ping=1
+
+@case prefix-adjacent-1
+F $CASE/s/com/github/cc11001100/weavergirl/apiX/Thing.java
+| package com.github.cc11001100.weavergirl.apiX;
+| public class Thing { public static void touch() { return; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "adj1"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.github.cc11001100.weavergirl.apiX.Thing", false, getClass().getClassLoader());
+|       System.out.println("ADJ com.github.cc11001100.weavergirl.apiX " + (k.getClassLoader() == getClass().getClassLoader() ? "SELF" : "OTHER"));
+|       k.getMethod("touch").invoke(null);
+|     } catch (Throwable t) { System.out.println("ADJ com.github.cc11001100.weavergirl.apiX INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/com/github/cc11001100/weavergirl/apiX/Thing.java
+J $CASE/plugins/adj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ADJ com.github.cc11001100.weavergirl.apiX SELF
+@expect contains APP ping=1
+
+@case prefix-adjacent-2
+F $CASE/s/com/github/cc11001100/weavergirl/annotationX/Thing.java
+| package com.github.cc11001100.weavergirl.annotationX;
+| public class Thing { public static void touch() { return; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "adj2"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.github.cc11001100.weavergirl.annotationX.Thing", false, getClass().getClassLoader());
+|       System.out.println("ADJ com.github.cc11001100.weavergirl.annotationX " + (k.getClassLoader() == getClass().getClassLoader() ? "SELF" : "OTHER"));
+|       k.getMethod("touch").invoke(null);
+|     } catch (Throwable t) { System.out.println("ADJ com.github.cc11001100.weavergirl.annotationX INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/com/github/cc11001100/weavergirl/annotationX/Thing.java
+J $CASE/plugins/adj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ADJ com.github.cc11001100.weavergirl.annotationX SELF
+@expect contains APP ping=1
+
+@case prefix-adjacent-3
+F $CASE/s/javaxx/fake/Thing.java
+| package javaxx.fake;
+| public class Thing { public static void touch() { return; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "adj3"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("javaxx.fake.Thing", false, getClass().getClassLoader());
+|       System.out.println("ADJ javaxx.fake " + (k.getClassLoader() == getClass().getClassLoader() ? "SELF" : "OTHER"));
+|       k.getMethod("touch").invoke(null);
+|     } catch (Throwable t) { System.out.println("ADJ javaxx.fake INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/javaxx/fake/Thing.java
+J $CASE/plugins/adj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ADJ javaxx.fake SELF
+@expect contains APP ping=1
+
+@case prefix-adjacent-4
+F $CASE/s/com/suny/fake/Thing.java
+| package com.suny.fake;
+| public class Thing { public static void touch() { return; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "adj4"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("com.suny.fake.Thing", false, getClass().getClassLoader());
+|       System.out.println("ADJ com.suny.fake " + (k.getClassLoader() == getClass().getClassLoader() ? "SELF" : "OTHER"));
+|       k.getMethod("touch").invoke(null);
+|     } catch (Throwable t) { System.out.println("ADJ com.suny.fake INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/com/suny/fake/Thing.java
+J $CASE/plugins/adj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ADJ com.suny.fake SELF
+@expect contains APP ping=1
+
+@case prefix-adjacent-5
+F $CASE/s/org/w3c/domx/fake/Thing.java
+| package org.w3c.domx.fake;
+| public class Thing { public static void touch() { return; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "adj5"; }
+|   public void init(PluginContext c) {
+|     try {
+|       Class<?> k = Class.forName("org.w3c.domx.fake.Thing", false, getClass().getClassLoader());
+|       System.out.println("ADJ org.w3c.domx.fake " + (k.getClassLoader() == getClass().getClassLoader() ? "SELF" : "OTHER"));
+|       k.getMethod("touch").invoke(null);
+|     } catch (Throwable t) { System.out.println("ADJ org.w3c.domx.fake INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/s/org/w3c/domx/fake/Thing.java
+J $CASE/plugins/adj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ADJ org.w3c.domx.fake SELF
+@expect contains APP ping=1
+
+@case child-first-beats-app-copy
+F $CASE/p/host/Peer.java
+| package host;
+| public class Peer { public static String say() { return "PLUGIN"; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "cf"; }
+|   public void init(PluginContext c) { System.out.println("CF=" + host.Peer.say()); }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/host/Peer.java
+J $CASE/plugins/cf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains CF=PLUGIN
+@expect contains APP ping=1
+
+@case plugin-ships-app-class-copy
+F $CASE/p/app/Target.java
+| package app;
+| public class Target { public static int ping() { return 777; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "shadow"; }
+|   public void init(PluginContext c) { System.out.println("COPY=" + app.Target.ping()); }
+|   public void registerInterceptors(InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping")
+|       .before(inv -> System.out.println("WOVEN")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/app/Target.java
+J $CASE/plugins/shadow.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains COPY=777
+@expect contains APP ping=1
+
+@case bundled-parent-first-class-refused
+F $CASE/s/com/github/cc11001100/weavergirl/api/registry/FakeInterceptorRegistry.java
+| package com.github.cc11001100.weavergirl.api.registry;
+| public class FakeInterceptorRegistry { public static String tag() { return "PLUGIN"; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "pfcopy"; }
+|   public void init(PluginContext c) { System.out.println("PFC loaded"); }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/pfc.jar $CASE/c vp.P
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx s/com/github/cc11001100/weavergirl/api/registry/FakeInterceptorRegistry.java && jar uf plugins/pfc.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains Plugin bundles classes the agent already provides
+@expect contains com.github.cc11001100.weavergirl.api.registry.FakeInterceptorRegistry
+@expect absent PFC loaded
+@expect contains APP ping=1
+
+@case agent-core-class-single-copy
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "core"; }
+|   public void init(PluginContext c) {
+|     try { Class<?> k = Class.forName("com.github.cc11001100.weavergirl.core.WeaverGirl");
+|       System.out.println("CORE " + k.getClassLoader().getClass().getSimpleName());
+|     } catch (Throwable t) { System.out.println("CORE INVISIBLE"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/core.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains CORE AgentClassLoader
+
+@case bytebuddy-invisible
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "bb"; }
+|   public void init(PluginContext c) {
+|     try { Class.forName("net.bytebuddy.ByteBuddy", false, getClass().getClassLoader());
+|       System.out.println("BB visible=true");
+|     } catch (Throwable t) { System.out.println("BB visible=false"); }
+|     try { Class.forName("shaded.net.bytebuddy.ByteBuddy", false, getClass().getClassLoader());
+|       System.out.println("SBB visible=true");
+|     } catch (Throwable t) { System.out.println("SBB visible=false"); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/bb.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains BB visible=false
+@expect contains SBB visible=true
+@expect contains APP ping=1
+
+@case app-loader-cannot-see-plugin-class
+F $CASE/app/Probe.java
+| public class Probe {
+|   public static void main(String[] a) {
+|     System.out.println("SEE " + visible());
+|   }
+|   static boolean visible() {
+|     try { Class.forName("vp.OnlyInPlugin", false, Probe.class.getClassLoader()); return true; }
+|     catch (Throwable t) { return false; }
+|   }
+| }
+F $CASE/p/OnlyInPlugin.java
+| package vp;
+| public class OnlyInPlugin {}
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "vis-app"; }
+|   public void init(PluginContext c) { System.out.println("SELF " + vp.OnlyInPlugin.class.getName()); }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/OnlyInPlugin.java
+J $CASE/plugins/va.jar $CASE/c vp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/Probe.java
+X plugins=$CASE/plugins $CASE/appc:$classes Probe
+@expect contains SEE false
+@expect contains SELF vp.OnlyInPlugin
+
+@case plugin-own-slf4j-copy
+F $CASE/p/org/slf4j/Logger.java
+| package org.slf4j;
+| public class Logger { public static String tag() { return "plugin"; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "slf4j"; }
+|   public void init(PluginContext c) { System.out.println("SLF4J " + org.slf4j.Logger.tag()); }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/org/slf4j/Logger.java
+J $CASE/plugins/slf.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SLF4J plugin
+
+@case resource-under-parent-prefix-child-first
+F $CASE/p/com/github/cc11001100/weavergirl/api/plugin/notaclass.txt
+| from=plugin
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "ncr"; }
+|   public void init(PluginContext c) {
+|     java.net.URL u = getClass().getClassLoader().getResource("com/github/cc11001100/weavergirl/api/plugin/notaclass.txt");
+|     System.out.println("NCR " + u);
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/ncr.jar $CASE/c vp.P
+E cd $CASE && mkdir -p res/com/github/cc11001100/weavergirl/api/plugin && cp p/com/github/cc11001100/weavergirl/api/plugin/notaclass.txt res/com/github/cc11001100/weavergirl/api/plugin/ && jar uf plugins/ncr.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains NCR jar:file:
+
+@case get-resources-own-first
+F $CASE/p/i18n/msg.properties
+| from=plugin
+F $CASE/app/i18n/msg.properties
+| from=app
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "res-order"; }
+|   public void init(PluginContext c) {
+|     try {
+|       java.util.Enumeration<java.net.URL> e = getClass().getClassLoader().getResources("i18n/msg.properties");
+|       StringBuilder b = new StringBuilder(); int n = 0;
+|       while (e.hasMoreElements()) { n++; java.net.URL u = e.nextElement();
+|         java.util.Scanner s = new java.util.Scanner(u.openStream());
+|         b.append(s.hasNextLine() ? s.nextLine() : "?").append(";"); s.close(); }
+|       System.out.println("RESORDER n=" + n + " [" + b + "]");
+|     } catch (Exception x) { System.out.println("RESORDER err " + x); }
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/ro.jar $CASE/c vp.P
+E cd $CASE && mkdir -p res/i18n && cp p/i18n/msg.properties res/i18n/ && jar uf plugins/ro.jar -C res .
+E cd $CASE && mkdir -p appc/i18n && cp app/i18n/msg.properties appc/i18n/
+X plugins=$CASE/plugins $CASE/appc:$classes app.App
+@expect contains RESORDER n=2 [from=plugin;from=app;]
+
+@case app-only-resource-reachable
+F $CASE/app/i18n/apponly.properties
+| from=app
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "res-app"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RESAPP " + (getClass().getClassLoader().getResource("i18n/apponly.properties") != null));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/ra.jar $CASE/c vp.P
+E cd $CASE && mkdir -p appc/i18n && cp app/i18n/apponly.properties appc/i18n/
+X plugins=$CASE/plugins $CASE/appc:$classes app.App
+@expect contains RESAPP true
+
+@case service-loader-own-provider
+F $CASE/p/svc/Api.java
+| package svc;
+| public interface Api { String who(); }
+F $CASE/p/impl/Impl.java
+| package impl;
+| public class Impl implements svc.Api { public String who() { return "plugin"; } }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sl"; }
+|   public void init(PluginContext c) {
+|     java.util.Iterator<svc.Api> it = java.util.ServiceLoader.load(svc.Api.class, getClass().getClassLoader()).iterator();
+|     int n = 0; StringBuilder w = new StringBuilder();
+|     while (it.hasNext()) { n++; w.append(it.next().who()); }
+|     System.out.println("SL n=" + n + " who=" + w);
+|   }
+| }
+C $CASE/c $CASE/p/P.java $CASE/p/svc/Api.java
+C $CASE/c2 $CASE/p/impl/Impl.java $CASE/p/P.java $CASE/p/svc/Api.java +$CASE/c
+J $CASE/plugins/sl.jar $CASE/c2 vp.P
+E cd $CASE && mkdir -p res/META-INF/services && printf 'impl.Impl\n' > res/META-INF/services/svc.Api && jar uf plugins/sl.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains SL n=1 who=plugin
+
+@case service-loader-jdk-providers-visible
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sl-jdk"; }
+|   public void init(PluginContext c) {
+|     int n = 0;
+|     java.util.Iterator<?> it = java.util.ServiceLoader.load(java.nio.file.spi.FileSystemProvider.class, getClass().getClassLoader()).iterator();
+|     while (it.hasNext()) { it.next(); n++; }
+|     System.out.println("SLJDK n=" + n);
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/slj.jar $CASE/c vp.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SLJDK n=2
+
+@case api-class-single-object
+F $CASE/app/Probe.java
+| public class Probe {
+|   public static void main(String[] a) {
+|     System.out.println("APIHASH " + System.identityHashCode(com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin.class));
+|   }
+| }
+F $CASE/p/P.java
+| package vp;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "apihash"; }
+|   public void init(PluginContext c) {
+|     System.out.println("APIHASH " + System.identityHashCode(com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin.class));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/ah.jar $CASE/c vp.P
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/Probe.java
+X plugins=$CASE/plugins $CASE/appc:$classes Probe
+@expect eq $(grep -o 'APIHASH [0-9]*' case.log | sort -u | wc -l) = 1
+
+@case default-package-plugin-class
+F $CASE/p/Root.java
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Root extends AbstractPlugin {
+|   public String name() { return "defaultpkg"; }
+|   public void init(PluginContext c) { System.out.println("ROOT " + Tag.x()); }
+| }
+F $CASE/p/Tag.java
+| public class Tag { public static String x() { return "root"; } }
+C $CASE/c $CASE/p/Root.java $CASE/p/Tag.java
+J $CASE/plugins/dp.jar $CASE/c Root
+X plugins=$CASE/plugins $classes app.App
+@expect contains ROOT root

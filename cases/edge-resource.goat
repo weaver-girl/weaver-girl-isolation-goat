@@ -1,0 +1,213 @@
+# Resource lookup edges: what a plugin's own jar answers first,
+# what the application's copy still serves, and how unusual resource paths resolve.
+
+@case own-before-parent
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "obp"; }
+|   public void init(PluginContext c) {
+|     System.out.println("OBP " + (getClass().getClassLoader().getResource("i18n/msg.properties") != null));
+|   }
+| }
+F $CASE/res/i18n/msg.properties
+| from=plugin
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains OBP true
+
+@case resource-missing
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rmiss"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RMISS " + (getClass().getClassLoader().getResource("i18n/absent.properties") != null));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains RMISS false
+
+@case resource-directory-entry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rdir"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RDIR " + (getClass().getClassLoader().getResource("rules") != null));
+|     System.out.println("RDIR2 " + (getClass().getClassLoader().getResource("rules/") != null));
+|   }
+| }
+F $CASE/res/rules/a.txt
+| a
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RDIR2 
+
+@case resource-leading-slash
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rslash"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RSLASH " + getClass().getClassLoader().getResource("/i18n/msg.properties"));
+|   }
+| }
+F $CASE/res/i18n/msg.properties
+| x
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RSLASH null
+
+@case resource-many-matches
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rmany"; }
+|   public void init(PluginContext c) {
+|     try { java.util.Enumeration<java.net.URL> e = getClass().getClassLoader().getResources("m.txt");
+|       int n = 0; while (e.hasMoreElements()) { n++; e.nextElement(); } System.out.println("RMANY " + n);
+|     } catch (Exception x) { System.out.println("RMANY err"); }
+|   }
+| }
+F $CASE/res/m.txt
+| one
+F $CASE/res/sub/m.txt
+| two
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RMANY 1
+
+@case resource-name-with-spaces
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rsp"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RSP " + (getClass().getClassLoader().getResource("a b/c d.txt") != null));
+|   }
+| }
+F $CASE/res/a b/c d.txt
+| x
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+X plugins=$CASE/plugins $classes app.App
+@expect contains RSP true
+
+@case class-file-as-resource
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "cres"; }
+|   public void init(PluginContext c) {
+|     System.out.println("CRES " + (getClass().getClassLoader().getResource("app/Target.class") != null));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains CRES true
+
+@case own-properties-not-app
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rop"; }
+|   public void init(PluginContext c) {
+|     try { java.io.InputStream in = getClass().getClassLoader().getResourceAsStream("config.properties");
+|       java.util.Properties p = new java.util.Properties(); p.load(in);
+|       System.out.println("ROP " + p.getProperty("who"));
+|     } catch (Exception x) { System.out.println("ROP err " + x); }
+|   }
+| }
+F $CASE/res/config.properties
+| who=plugin
+F $CASE/appres/config.properties
+| who=app
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/r.jar -C res .
+E cd $CASE && cp -r appres appc
+X plugins=$CASE/plugins $CASE/appc:$classes app.App
+@expect contains ROP plugin
+
+@case metadata-readable
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rmeta"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RMETA " + (getClass().getClassLoader().getResource("META-INF/weaver-girl-plugin.properties") != null));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/rmeta.jar $CASE/c p.P
+P
+| plugin.name=rmeta
+| plugin.version=1.0.0
+X plugins=$CASE/plugins $classes app.App
+@expect contains RMETA true
+
+@case spi-readable
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rspi"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RSPI " + (getClass().getClassLoader().getResource("META-INF/services/com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin") != null));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains RSPI true
+
+@case app-only-resource
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "rapp"; }
+|   public void init(PluginContext c) {
+|     System.out.println("RAPP " + (getClass().getClassLoader().getResource("app-only.txt") != null));
+|   }
+| }
+F $CASE/appres/app-only.txt
+| x
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/r.jar $CASE/c p.P
+E cd $CASE && cp -r appres appc
+X plugins=$CASE/plugins $CASE/appc:$classes app.App
+@expect contains RAPP true
