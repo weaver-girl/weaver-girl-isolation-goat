@@ -7,3 +7,6 @@
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Python bytecode from running the driver.
+__pycache__/
