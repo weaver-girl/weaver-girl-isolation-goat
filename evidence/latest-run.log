@@ -9,4 +9,4 @@ api:   /home/cc11001100/github/weaver-girl/weaver-girl-isolation-goat/../weaver-
 == 6. an explicit plugins= directory loads each plugin once ==
 == 7. lib/<plugin>/ supplies the dependency the build did not bundle ==
 
-isolation GOAT ok: every scenario held (logs under /home/cc11001100/github/weaver-girl/weaver-girl-isolation-goat/target/range)
+isolation GOAT ok: every scenario held (logs under /home/cc11001100/github/weaver-girl/weaver-girl-isolation-goat/target/goat)

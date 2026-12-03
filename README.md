@@ -22,18 +22,18 @@ isolation contract on a live JVM. Each scenario fails the run if the loader poli
 
 ```bash
 # uses ../weaver-girl's built agent + api jars
-scripts/run-range.sh
+scripts/run-goat.sh
 
 # a distributed release jar
 WEAVER_GIRL_AGENT=/path/to/weaver-girl-agent-1.0.0.jar \
-WEAVER_GIRL_API=/path/to/weaver-girl-api-1.0.0.jar scripts/run-range.sh
+WEAVER_GIRL_API=/path/to/weaver-girl-api-1.0.0.jar scripts/run-goat.sh
 
 # rebuild ../weaver-girl first
-SKIP_BUILD=0 scripts/run-range.sh
+SKIP_BUILD=0 scripts/run-goat.sh
 ```
 
 Requires bash, a JDK (the agent targets Java 8 bytecode and runs on 8+), and `jar`/`javac`.
-Logs land under `target/range/`.
+Logs land under `target/goat/`.
 
 ## Scenarios
 
@@ -48,14 +48,14 @@ Logs land under `target/range/`.
 | 7 | the dependency supplied via `lib/<plugin>/` | the plugin loads and sees the dependency at runtime |
 
 Fixtures are plain `.java` under `fixtures/handle-source/`; the script compiles and jars them into
-`target/range/`, so nothing generated is committed. The "twenty products" and "core-bundling" cases
+`target/goat/`, so nothing generated is committed. The "twenty products" and "core-bundling" cases
 synthesize their sources or pull classes from the agent jar at run time.
 
 ## Layout
 
 ```
 fixtures/handle-source/   # the colliding product sources (plain Java, compiled by the script)
-scripts/run-range.sh      # builds, runs, asserts
+scripts/run-goat.sh       # builds, runs, asserts
 evidence/                 # checked-in run transcripts (see below)
 ```
 
@@ -67,5 +67,5 @@ after a loader change.
 
 ## Related
 
-- weaver-girl loader model and the "Stress range" section: `docs/classloader-architecture.md`
+- weaver-girl loader model and the "Stress range" section (named by weaver-girl itself): `docs/classloader-architecture.md`
 - the plugin contract: `docs/plugin-developer-guide.md` in weaver-girl

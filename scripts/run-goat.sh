@@ -13,12 +13,12 @@
 # jar to test a distributed build, or build ../weaver-girl first.
 #
 # Usage:
-#   scripts/run-range.sh                          # use the default sibling agent jar
-#   WEAVER_GIRL_AGENT=/path/to/agent.jar scripts/run-range.sh
-#   WEAVER_GIRL_API=/path/to/weaver-girl-api.jar scripts/run-range.sh
-#   SKIP_BUILD=0 scripts/run-range.sh             # rebuild ../weaver-girl agent + api first
+#   scripts/run-goat.sh                          # use the default sibling agent jar
+#   WEAVER_GIRL_AGENT=/path/to/agent.jar scripts/run-goat.sh
+#   WEAVER_GIRL_API=/path/to/weaver-girl-api.jar scripts/run-goat.sh
+#   SKIP_BUILD=0 scripts/run-goat.sh             # rebuild ../weaver-girl agent + api first
 #
-# Scenarios (docs/classloader-architecture.md in ../weaver-girl, "Stress range"):
+# Scenarios (docs/classloader-architecture.md in ../weaver-girl, "Stress range" section):
 #   1. two products ship clash.Marker with different bodies  — each sees its own copy
 #   2. twenty products vendor sharedlib.Thing (v1..v20)       — all load, none shadows another
 #   3. a product that does not export leaves another's vendor copy alone
@@ -29,15 +29,15 @@
 #
 set -euo pipefail
 
-RANGE_DIR=$(cd "$(dirname "$0")/.." && pwd)
-SRC="$RANGE_DIR/fixtures/handle-source"
+GOAT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+SRC="$GOAT_DIR/fixtures/handle-source"
 VERSION="1.0.0-SNAPSHOT"
 
-AGENT_JAR="${WEAVER_GIRL_AGENT:-$RANGE_DIR/../weaver-girl/weaver-girl-agent/target/weaver-girl-agent-${VERSION}.jar}"
-API_JAR="${WEAVER_GIRL_API:-$RANGE_DIR/../weaver-girl/weaver-girl-api/target/weaver-girl-api-${VERSION}.jar}"
+AGENT_JAR="${WEAVER_GIRL_AGENT:-$GOAT_DIR/../weaver-girl/weaver-girl-agent/target/weaver-girl-agent-${VERSION}.jar}"
+API_JAR="${WEAVER_GIRL_API:-$GOAT_DIR/../weaver-girl/weaver-girl-api/target/weaver-girl-api-${VERSION}.jar}"
 
 if [ "${SKIP_BUILD:-1}" != "1" ]; then
-  REPO=$(cd "$RANGE_DIR/../weaver-girl" && pwd)
+  REPO=$(cd "$GOAT_DIR/../weaver-girl" && pwd)
   echo "== Building agent + api in $REPO =="
   ( cd "$REPO" && ./mvnw -B -o -q install -DskipTests \
       -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true -Dmaven.javadoc.skip=true \
@@ -49,7 +49,7 @@ fi
 echo "agent: $AGENT_JAR"
 echo "api:   $API_JAR"
 
-WORK="$RANGE_DIR/target/range"
+WORK="$GOAT_DIR/target/goat"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 
@@ -198,7 +198,7 @@ grep -q "rogue.Dep" "$WORK/s7.log" || fail "scenario 7: the plugin could not see
 # ---------------------------------------------------------------------------
 echo ""
 if [ "$FAIL" -ne 0 ]; then
-  echo "ISOLATION RANGE FAILED (logs under $WORK)" >&2
+  echo "ISOLATION GOAT FAILED (logs under $WORK)" >&2
   exit 1
 fi
 echo "isolation GOAT ok: every scenario held (logs under $WORK)"

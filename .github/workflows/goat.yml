@@ -10,7 +10,7 @@ on:
     types: [weaver-girl-updated]
 
 jobs:
-  range:
+  goat:
     name: GOAT (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
     strategy:
@@ -47,7 +47,7 @@ jobs:
           distribution: temurin
 
       - name: Run the GOAT
-        run: scripts/run-range.sh
+        run: scripts/run-goat.sh
         env:
           WEAVER_GIRL_AGENT:
             ${{ github.workspace }}/.core/weaver-girl-agent/target/weaver-girl-agent-1.0.0-SNAPSHOT.jar
