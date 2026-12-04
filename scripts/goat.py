@@ -127,11 +127,30 @@ def copy_tree(src, dst):
         shutil.copy(src, dst)
 
 
+def _stage_dir(build):
+    """Create a staging directory, recreating the build root if a saturated run removed it.
+
+    A case's build root is inside the group's own directory, so two workers never share one; a
+    transient removal can still come from a step of the same case that cleaned its own case
+    directory. Recreating it here keeps a staging step from failing on a FileNotFoundError.
+    """
+    os.makedirs(build, exist_ok=True)
+    for _ in range(3):
+        try:
+            return tempfile.mkdtemp(dir=build)
+        except FileNotFoundError:
+            os.makedirs(build, exist_ok=True)
+    return tempfile.mkdtemp(dir=build)
+
+
 def do_jar(where, case, build, jar, classes, providers, props=None, extra_files=None):
     jar = expand(jar, case, build)
     classes = expand(classes, case, build)
-    stage = tempfile.mkdtemp(dir=build)
+    stage = _stage_dir(build)
     try:
+        if not os.path.isdir(classes):
+            fail(where, "class directory %s does not exist" % classes)
+            return
         for entry in os.listdir(classes):
             copy_tree(os.path.join(classes, entry), os.path.join(stage, entry))
         os.makedirs(os.path.join(stage, "META-INF", "services"), exist_ok=True)

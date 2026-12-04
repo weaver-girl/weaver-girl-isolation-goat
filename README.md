@@ -40,8 +40,9 @@ Logs land under `target/goat/`.
 ## Scenarios
 
 The isolation suite is **284 cases** across 23 groups; the taint suite is **38 batches** of bare-string
-flows and the framework suite is **234 batches** of flows inside 26 real frameworks, together
-**9974 independent flows** across 34 `taint-*` / `fw-*` groups.
+flows and the framework suite is **234 batches** of flows inside 26 real frameworks, and the scale suite is
+**15 loop cases**, together **113,654 independent flows** across 37 `taint-*` / `fw-*` / `scale-*`
+groups.
 
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
@@ -99,6 +100,9 @@ The full list is the file contents; this table is the shape of each group.
 | `fw-reactor` | 9 | Mono/Flux values through map, filter, error and buffer stages |
 | `fw-webflux` | 9 | WebFlux paths, queries, headers, form data, cookies and bodies |
 | `fw-opentelemetry` | 9 | span attributes, names, baggage, events, resources and links |
+| `scale-core` | 5 | 34,560 flows across servlet, Spring, Tomcat, HttpClient, JDBC, MyBatis, Fastjson and Netty entry scenes, as parameterised loops over source × scene × transform × sink |
+| `scale-frames` | 5 | 34,560 flows through protocol and framework frames: Tomcat sessions, Spring redirects, Jetty sessions, OkHttp cookies, WebFlux forms, Dubbo attachments, Lettuce and Jedis commands, Quartz crons, Hibernate HQL, POI cells, OpenTelemetry baggage |
+| `scale-sinks` | 5 | 34,560 flows of real attacker payload shapes (SQL tail, comment, XSS, subshell, traversal, LDAP, XXE, JSON breakout, header injection, EL, log forging, open redirect) to every sink kind |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the

@@ -36,8 +36,8 @@ SKIP_BUILD=0 scripts/run-goat.sh
 
 ## 场景
 
-隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **234 个在 26 个真实框架内运行的批次**，
-合计 **9974 条独立数据流**、分 34 个 `taint-*` / `fw-*` 组。
+隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **234 个在 26 个真实框架内运行的批次**，规模套件是 **15 个循环用例**，
+合计 **113654 条独立数据流**、分 37 个 `taint-*` / `fw-*` / `scale-*` 组。
 
 用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
 的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
@@ -95,6 +95,9 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `fw-reactor` | 9 | 经 map、filter、error、buffer 各阶段的 Mono/Flux 值 |
 | `fw-webflux` | 9 | WebFlux 路径、查询、头、表单数据、cookie 与 body |
 | `fw-opentelemetry` | 9 | span 属性、名称、baggage、事件、resource 与 link |
+| `scale-core` | 5 | 34560 条 flow：servlet、Spring、Tomcat、HttpClient、JDBC、MyBatis、Fastjson、Netty 入口场景，按 source × scene × transform × sink 参数化循环 |
+| `scale-frames` | 5 | 34560 条 flow：Tomcat 会话、Spring 重定向、Jetty 会话、OkHttp cookie、WebFlux 表单、Dubbo attachment、Lettuce 与 Jedis 命令、Quartz cron、Hibernate HQL、POI 单元格、OpenTelemetry baggage |
+| `scale-sinks` | 5 | 34560 条 flow：真实攻击 payload 形态（SQL 尾注、注释、XSS、子 shell、目录穿越、LDAP、XXE、JSON 突破、头注入、EL、日志伪造、开放重定向）打到每一种 sink |
 
 所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集

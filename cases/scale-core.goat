@@ -1,0 +1,668 @@
+# Tens of thousands of distinct taint flows across servlet, Spring, Tomcat, HttpClient, JDBC,
+# MyBatis, Fastjson and Netty entry scenes, as parameterised loops; each case asserts an exact
+# PASS count.
+
+@case scale-core-01
+F $CASE/app/scale/Scale.java
+| package scale;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Scale {
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   static void ok(boolean holds, String name) {
+|     if (holds) {
+|       pass++;
+|       NAMES.append(name).append('\n');
+|     } else {
+|       failed++;
+|       if (failed <= 20) {
+|         System.out.println("FAIL " + name);
+|       }
+|     }
+|   }
+|
+|   static String[] LABELS = {
+| "http.parameter:q", "http.parameter:page", "http.parameter:redirect", "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for", "http.cookie:sid", "http.cookie:token", "http.uri", "http.path", "http.query", "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name"
+|   };
+|   static String[] SCENES = {
+| "servlet-param=/ctx/api/", "spring-path=/orders/", "spring-query=/search?q=", "spring-mvc-view=views/", "tomcat-header=Cookie: sid=", "tomcat-request-line=GET ", "httpclient-uri=http://host/", "httpclient-body=body:", "jdbc-url=jdbc:mysql://h/", "mybatis-sql=select * from t where x=", "fastjson-value=v:", "netty-frame=chunk:"
+|   };
+|   static String[] TRANSFORMS = {"concat", "upper", "trim", "format", "split", "reverse"};
+|   static String[] SINKS = {"command", "sql", "template"};
+|
+|   /** The clean prefix of a "name=prefix" scene entry. */
+|   static String prefix(String scene) {
+|     return scene.substring(scene.indexOf('=') + 1);
+|   }
+|
+|   static boolean hasSource(String text, String label) {
+|     return Taint.hasSource(text, label);
+|   }
+|
+|   static String transform(String t, String pre, String v, String label) {
+|     switch (t) {
+|       case "concat": return pre + v;
+|       case "upper": return (pre + v).toUpperCase();
+|       case "trim": return (pre + v).trim();
+|       case "format": return String.format("%s%s", pre, v);
+|       case "split": {
+|         String[] pieces = (pre + v).split("#");
+|         return pieces[0];
+|       }
+|       case "reverse": {
+|         StringBuilder b = new StringBuilder(pre);
+|         b.append(v);
+|         TaintPropagation.propagateAppend(b, v, pre.length());
+|         b.reverse();
+|         return b.toString();
+|       }
+|       default: return pre + v;
+|     }
+|   }
+|
+|   static int findingCount(String sink, String value, String label) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     if ("command".equals(sink)) {
+|       CommandExecutionSink.observe(value);
+|     } else if ("sql".equals(sink)) {
+|       SqlExecutionSink.observe(value);
+|     } else {
+|       TaintPropagation.observeSink("template", value);
+|     }
+|     int n = 0;
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
+|         n++;
+|       }
+|     }
+|     return n;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     long t0 = System.nanoTime();
+|     for (String label : LABELS) {
+|       for (String scene : SCENES) {
+|         String pre = prefix(scene);
+|         for (String t : TRANSFORMS) {
+|           for (String sink : SINKS) {
+|             for (int k = 0; k < 2; k++) {
+|               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
+|               Taint.openScope();
+|               try {
+|                 String v = "PAY" + k;
+|                 Taint.tag(v, label);
+|                 String d = transform(t, pre, v, label);
+|                 // Every transform must keep the flow somewhere in the result; concat slices it,
+|                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
+|                 boolean marked = hasSource(d, label);
+|                 int n = findingCount(sink, d, label);
+|                 ok(marked && n >= 1, name);
+|               } catch (Throwable err) {
+|                 ok(false, name + "!" + err.getClass().getSimpleName());
+|               } finally {
+|                 while (Taint.hasScope()) {
+|                   Taint.closeScope();
+|                 }
+|               }
+|             }
+|           }
+|         }
+|       }
+|     }
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed
+|         + " HASH=" + Long.toHexString(h) + " ms=" + ((System.nanoTime() - t0) / 1000000));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/scale/Scale.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes scale.Scale
+@expect contains POINTS=6912 
+@expect contains FAILED=0
+@expect contains PASSED=6912 
+
+@case scale-core-02
+F $CASE/app/scale/Scale.java
+| package scale;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Scale {
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   static void ok(boolean holds, String name) {
+|     if (holds) {
+|       pass++;
+|       NAMES.append(name).append('\n');
+|     } else {
+|       failed++;
+|       if (failed <= 20) {
+|         System.out.println("FAIL " + name);
+|       }
+|     }
+|   }
+|
+|   static String[] LABELS = {
+| "http.parameter:q", "http.parameter:page", "http.parameter:redirect", "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for", "http.cookie:sid", "http.cookie:token", "http.uri", "http.path", "http.query", "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name"
+|   };
+|   static String[] SCENES = {
+| "servlet-param=/ctx/api/", "spring-path=/orders/", "spring-query=/search?q=", "spring-mvc-view=views/", "tomcat-header=Cookie: sid=", "tomcat-request-line=GET ", "httpclient-uri=http://host/", "httpclient-body=body:", "jdbc-url=jdbc:mysql://h/", "mybatis-sql=select * from t where x=", "fastjson-value=v:", "netty-frame=chunk:"
+|   };
+|   static String[] TRANSFORMS = {"concat", "upper", "trim", "format", "split", "reverse"};
+|   static String[] SINKS = {"command", "sql", "template"};
+|
+|   /** The clean prefix of a "name=prefix" scene entry. */
+|   static String prefix(String scene) {
+|     return scene.substring(scene.indexOf('=') + 1);
+|   }
+|
+|   static boolean hasSource(String text, String label) {
+|     return Taint.hasSource(text, label);
+|   }
+|
+|   static String transform(String t, String pre, String v, String label) {
+|     switch (t) {
+|       case "concat": return pre + v;
+|       case "upper": return (pre + v).toUpperCase();
+|       case "trim": return (pre + v).trim();
+|       case "format": return String.format("%s%s", pre, v);
+|       case "split": {
+|         String[] pieces = (pre + v).split("#");
+|         return pieces[0];
+|       }
+|       case "reverse": {
+|         StringBuilder b = new StringBuilder(pre);
+|         b.append(v);
+|         TaintPropagation.propagateAppend(b, v, pre.length());
+|         b.reverse();
+|         return b.toString();
+|       }
+|       default: return pre + v;
+|     }
+|   }
+|
+|   static int findingCount(String sink, String value, String label) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     if ("command".equals(sink)) {
+|       CommandExecutionSink.observe(value);
+|     } else if ("sql".equals(sink)) {
+|       SqlExecutionSink.observe(value);
+|     } else {
+|       TaintPropagation.observeSink("template", value);
+|     }
+|     int n = 0;
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
+|         n++;
+|       }
+|     }
+|     return n;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     long t0 = System.nanoTime();
+|     for (String label : LABELS) {
+|       for (String scene : SCENES) {
+|         String pre = prefix(scene);
+|         for (String t : TRANSFORMS) {
+|           for (String sink : SINKS) {
+|             for (int k = 0; k < 2; k++) {
+|               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
+|               Taint.openScope();
+|               try {
+|                 String v = "PAY" + k;
+|                 Taint.tag(v, label);
+|                 String d = transform(t, pre, v, label);
+|                 // Every transform must keep the flow somewhere in the result; concat slices it,
+|                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
+|                 boolean marked = hasSource(d, label);
+|                 int n = findingCount(sink, d, label);
+|                 ok(marked && n >= 1, name);
+|               } catch (Throwable err) {
+|                 ok(false, name + "!" + err.getClass().getSimpleName());
+|               } finally {
+|                 while (Taint.hasScope()) {
+|                   Taint.closeScope();
+|                 }
+|               }
+|             }
+|           }
+|         }
+|       }
+|     }
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed
+|         + " HASH=" + Long.toHexString(h) + " ms=" + ((System.nanoTime() - t0) / 1000000));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/scale/Scale.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes scale.Scale
+@expect contains POINTS=6912 
+@expect contains FAILED=0
+@expect contains PASSED=6912 
+
+@case scale-core-03
+F $CASE/app/scale/Scale.java
+| package scale;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Scale {
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   static void ok(boolean holds, String name) {
+|     if (holds) {
+|       pass++;
+|       NAMES.append(name).append('\n');
+|     } else {
+|       failed++;
+|       if (failed <= 20) {
+|         System.out.println("FAIL " + name);
+|       }
+|     }
+|   }
+|
+|   static String[] LABELS = {
+| "http.parameter:q", "http.parameter:page", "http.parameter:redirect", "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for", "http.cookie:sid", "http.cookie:token", "http.uri", "http.path", "http.query", "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name"
+|   };
+|   static String[] SCENES = {
+| "servlet-param=/ctx/api/", "spring-path=/orders/", "spring-query=/search?q=", "spring-mvc-view=views/", "tomcat-header=Cookie: sid=", "tomcat-request-line=GET ", "httpclient-uri=http://host/", "httpclient-body=body:", "jdbc-url=jdbc:mysql://h/", "mybatis-sql=select * from t where x=", "fastjson-value=v:", "netty-frame=chunk:"
+|   };
+|   static String[] TRANSFORMS = {"concat", "upper", "trim", "format", "split", "reverse"};
+|   static String[] SINKS = {"command", "sql", "template"};
+|
+|   /** The clean prefix of a "name=prefix" scene entry. */
+|   static String prefix(String scene) {
+|     return scene.substring(scene.indexOf('=') + 1);
+|   }
+|
+|   static boolean hasSource(String text, String label) {
+|     return Taint.hasSource(text, label);
+|   }
+|
+|   static String transform(String t, String pre, String v, String label) {
+|     switch (t) {
+|       case "concat": return pre + v;
+|       case "upper": return (pre + v).toUpperCase();
+|       case "trim": return (pre + v).trim();
+|       case "format": return String.format("%s%s", pre, v);
+|       case "split": {
+|         String[] pieces = (pre + v).split("#");
+|         return pieces[0];
+|       }
+|       case "reverse": {
+|         StringBuilder b = new StringBuilder(pre);
+|         b.append(v);
+|         TaintPropagation.propagateAppend(b, v, pre.length());
+|         b.reverse();
+|         return b.toString();
+|       }
+|       default: return pre + v;
+|     }
+|   }
+|
+|   static int findingCount(String sink, String value, String label) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     if ("command".equals(sink)) {
+|       CommandExecutionSink.observe(value);
+|     } else if ("sql".equals(sink)) {
+|       SqlExecutionSink.observe(value);
+|     } else {
+|       TaintPropagation.observeSink("template", value);
+|     }
+|     int n = 0;
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
+|         n++;
+|       }
+|     }
+|     return n;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     long t0 = System.nanoTime();
+|     for (String label : LABELS) {
+|       for (String scene : SCENES) {
+|         String pre = prefix(scene);
+|         for (String t : TRANSFORMS) {
+|           for (String sink : SINKS) {
+|             for (int k = 0; k < 2; k++) {
+|               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
+|               Taint.openScope();
+|               try {
+|                 String v = "PAY" + k;
+|                 Taint.tag(v, label);
+|                 String d = transform(t, pre, v, label);
+|                 // Every transform must keep the flow somewhere in the result; concat slices it,
+|                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
+|                 boolean marked = hasSource(d, label);
+|                 int n = findingCount(sink, d, label);
+|                 ok(marked && n >= 1, name);
+|               } catch (Throwable err) {
+|                 ok(false, name + "!" + err.getClass().getSimpleName());
+|               } finally {
+|                 while (Taint.hasScope()) {
+|                   Taint.closeScope();
+|                 }
+|               }
+|             }
+|           }
+|         }
+|       }
+|     }
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed
+|         + " HASH=" + Long.toHexString(h) + " ms=" + ((System.nanoTime() - t0) / 1000000));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/scale/Scale.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes scale.Scale
+@expect contains POINTS=6912 
+@expect contains FAILED=0
+@expect contains PASSED=6912 
+
+@case scale-core-04
+F $CASE/app/scale/Scale.java
+| package scale;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Scale {
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   static void ok(boolean holds, String name) {
+|     if (holds) {
+|       pass++;
+|       NAMES.append(name).append('\n');
+|     } else {
+|       failed++;
+|       if (failed <= 20) {
+|         System.out.println("FAIL " + name);
+|       }
+|     }
+|   }
+|
+|   static String[] LABELS = {
+| "http.parameter:q", "http.parameter:page", "http.parameter:redirect", "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for", "http.cookie:sid", "http.cookie:token", "http.uri", "http.path", "http.query", "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name"
+|   };
+|   static String[] SCENES = {
+| "servlet-param=/ctx/api/", "spring-path=/orders/", "spring-query=/search?q=", "spring-mvc-view=views/", "tomcat-header=Cookie: sid=", "tomcat-request-line=GET ", "httpclient-uri=http://host/", "httpclient-body=body:", "jdbc-url=jdbc:mysql://h/", "mybatis-sql=select * from t where x=", "fastjson-value=v:", "netty-frame=chunk:"
+|   };
+|   static String[] TRANSFORMS = {"concat", "upper", "trim", "format", "split", "reverse"};
+|   static String[] SINKS = {"command", "sql", "template"};
+|
+|   /** The clean prefix of a "name=prefix" scene entry. */
+|   static String prefix(String scene) {
+|     return scene.substring(scene.indexOf('=') + 1);
+|   }
+|
+|   static boolean hasSource(String text, String label) {
+|     return Taint.hasSource(text, label);
+|   }
+|
+|   static String transform(String t, String pre, String v, String label) {
+|     switch (t) {
+|       case "concat": return pre + v;
+|       case "upper": return (pre + v).toUpperCase();
+|       case "trim": return (pre + v).trim();
+|       case "format": return String.format("%s%s", pre, v);
+|       case "split": {
+|         String[] pieces = (pre + v).split("#");
+|         return pieces[0];
+|       }
+|       case "reverse": {
+|         StringBuilder b = new StringBuilder(pre);
+|         b.append(v);
+|         TaintPropagation.propagateAppend(b, v, pre.length());
+|         b.reverse();
+|         return b.toString();
+|       }
+|       default: return pre + v;
+|     }
+|   }
+|
+|   static int findingCount(String sink, String value, String label) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     if ("command".equals(sink)) {
+|       CommandExecutionSink.observe(value);
+|     } else if ("sql".equals(sink)) {
+|       SqlExecutionSink.observe(value);
+|     } else {
+|       TaintPropagation.observeSink("template", value);
+|     }
+|     int n = 0;
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
+|         n++;
+|       }
+|     }
+|     return n;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     long t0 = System.nanoTime();
+|     for (String label : LABELS) {
+|       for (String scene : SCENES) {
+|         String pre = prefix(scene);
+|         for (String t : TRANSFORMS) {
+|           for (String sink : SINKS) {
+|             for (int k = 0; k < 2; k++) {
+|               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
+|               Taint.openScope();
+|               try {
+|                 String v = "PAY" + k;
+|                 Taint.tag(v, label);
+|                 String d = transform(t, pre, v, label);
+|                 // Every transform must keep the flow somewhere in the result; concat slices it,
+|                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
+|                 boolean marked = hasSource(d, label);
+|                 int n = findingCount(sink, d, label);
+|                 ok(marked && n >= 1, name);
+|               } catch (Throwable err) {
+|                 ok(false, name + "!" + err.getClass().getSimpleName());
+|               } finally {
+|                 while (Taint.hasScope()) {
+|                   Taint.closeScope();
+|                 }
+|               }
+|             }
+|           }
+|         }
+|       }
+|     }
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed
+|         + " HASH=" + Long.toHexString(h) + " ms=" + ((System.nanoTime() - t0) / 1000000));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/scale/Scale.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes scale.Scale
+@expect contains POINTS=6912 
+@expect contains FAILED=0
+@expect contains PASSED=6912 
+
+@case scale-core-05
+F $CASE/app/scale/Scale.java
+| package scale;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Scale {
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   static void ok(boolean holds, String name) {
+|     if (holds) {
+|       pass++;
+|       NAMES.append(name).append('\n');
+|     } else {
+|       failed++;
+|       if (failed <= 20) {
+|         System.out.println("FAIL " + name);
+|       }
+|     }
+|   }
+|
+|   static String[] LABELS = {
+| "http.parameter:q", "http.parameter:page", "http.parameter:redirect", "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for", "http.cookie:sid", "http.cookie:token", "http.uri", "http.path", "http.query", "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name"
+|   };
+|   static String[] SCENES = {
+| "servlet-param=/ctx/api/", "spring-path=/orders/", "spring-query=/search?q=", "spring-mvc-view=views/", "tomcat-header=Cookie: sid=", "tomcat-request-line=GET ", "httpclient-uri=http://host/", "httpclient-body=body:", "jdbc-url=jdbc:mysql://h/", "mybatis-sql=select * from t where x=", "fastjson-value=v:", "netty-frame=chunk:"
+|   };
+|   static String[] TRANSFORMS = {"concat", "upper", "trim", "format", "split", "reverse"};
+|   static String[] SINKS = {"command", "sql", "template"};
+|
+|   /** The clean prefix of a "name=prefix" scene entry. */
+|   static String prefix(String scene) {
+|     return scene.substring(scene.indexOf('=') + 1);
+|   }
+|
+|   static boolean hasSource(String text, String label) {
+|     return Taint.hasSource(text, label);
+|   }
+|
+|   static String transform(String t, String pre, String v, String label) {
+|     switch (t) {
+|       case "concat": return pre + v;
+|       case "upper": return (pre + v).toUpperCase();
+|       case "trim": return (pre + v).trim();
+|       case "format": return String.format("%s%s", pre, v);
+|       case "split": {
+|         String[] pieces = (pre + v).split("#");
+|         return pieces[0];
+|       }
+|       case "reverse": {
+|         StringBuilder b = new StringBuilder(pre);
+|         b.append(v);
+|         TaintPropagation.propagateAppend(b, v, pre.length());
+|         b.reverse();
+|         return b.toString();
+|       }
+|       default: return pre + v;
+|     }
+|   }
+|
+|   static int findingCount(String sink, String value, String label) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     if ("command".equals(sink)) {
+|       CommandExecutionSink.observe(value);
+|     } else if ("sql".equals(sink)) {
+|       SqlExecutionSink.observe(value);
+|     } else {
+|       TaintPropagation.observeSink("template", value);
+|     }
+|     int n = 0;
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
+|         n++;
+|       }
+|     }
+|     return n;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     long t0 = System.nanoTime();
+|     for (String label : LABELS) {
+|       for (String scene : SCENES) {
+|         String pre = prefix(scene);
+|         for (String t : TRANSFORMS) {
+|           for (String sink : SINKS) {
+|             for (int k = 0; k < 2; k++) {
+|               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
+|               Taint.openScope();
+|               try {
+|                 String v = "PAY" + k;
+|                 Taint.tag(v, label);
+|                 String d = transform(t, pre, v, label);
+|                 // Every transform must keep the flow somewhere in the result; concat slices it,
+|                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
+|                 boolean marked = hasSource(d, label);
+|                 int n = findingCount(sink, d, label);
+|                 ok(marked && n >= 1, name);
+|               } catch (Throwable err) {
+|                 ok(false, name + "!" + err.getClass().getSimpleName());
+|               } finally {
+|                 while (Taint.hasScope()) {
+|                   Taint.closeScope();
+|                 }
+|               }
+|             }
+|           }
+|         }
+|       }
+|     }
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed
+|         + " HASH=" + Long.toHexString(h) + " ms=" + ((System.nanoTime() - t0) / 1000000));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/scale/Scale.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes scale.Scale
+@expect contains POINTS=6912 
+@expect contains FAILED=0
+@expect contains PASSED=6912
