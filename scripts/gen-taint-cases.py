@@ -736,7 +736,9 @@ def flows_propagation_api():
 
         out.append(("api-reverse-%s" % label.split(":")[-1],
                     SCOPE + ' String s = "PAY"; ' + tag_stmt(label) +
-                    '\nStringBuilder b = new StringBuilder("ab" + s);' +
+                    '\nStringBuilder b = new StringBuilder("ab");' +
+                    '\nb.append(s);' +
+                    '\nTaintPropagation.propagateAppend(b, s, 2);' +
                     '\nTaintPropagation.propagateReverse(b);' +
                     '\nexpect(range(b.toString(), 0, 3, %s), "propagateReverse mirrors");' % q(label)))
 

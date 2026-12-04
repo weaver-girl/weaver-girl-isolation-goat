@@ -11,6 +11,9 @@ asserts that, across them, the text mentions:
   * the scope and hand-off API (openScope, closeScope, captureContext, restoreContext, wrap),
   * the sanitising API (untaint, untaintAll, untaint with a source).
 
+It also requires every framework group to name its framework ("inside real <name> types" in the
+header), so a generated fw group cannot fall back to the generic shape without anyone noticing.
+
 It exits non-zero on a gap so CI fails on a suite that stopped covering something.
 
 Usage: scripts/check-taint-cases.py
@@ -53,10 +56,10 @@ REQUIRED = {
 def main():
     texts = {}
     for name in sorted(os.listdir(CASES)):
-        if name.startswith("taint-") and name.endswith(".goat"):
+        if (name.startswith("taint-") or name.startswith("fw-")) and name.endswith(".goat"):
             texts[name] = open(os.path.join(CASES, name)).read()
     if not texts:
-        print("FAIL: no taint-*.goat files")
+        print("FAIL: no taint-*.goat or fw-*.goat files")
         return 1
     all_text = "\n".join(texts.values())
     # A JDK-side entry the advice calls is covered when either the source text names it or the flow
@@ -75,6 +78,13 @@ def main():
                 present = any(op in all_text for op in jdk_ops[entry])
             if not present:
                 gaps.append((section, entry))
+    fw = [n for n in texts if n.startswith("fw-")]
+    if not fw:
+        gaps.append(("framework groups", "no fw-*.goat file"))
+    for n in fw:
+        first = texts[n].split("\n")[0]
+        if "inside real" not in first:
+            gaps.append(("framework groups", n + " header does not name a framework"))
     if gaps:
         print("TAINT COVERAGE GAPS: %d" % len(gaps))
         for section, entry in gaps:

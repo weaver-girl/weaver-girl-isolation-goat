@@ -69,6 +69,10 @@ def read_agent_version():
 
 AGENT_VERSION = read_agent_version()
 
+# The local Maven repository holds the framework jars the framework cases compile against. A case
+# depends on one to make a real framework class load, so the framework plugin under test sees it.
+M2 = os.environ.get("GOAT_M2") or os.path.join(os.path.expanduser("~"), ".m2", "repository")
+
 
 class Case:
     def __init__(self, group, name, build):
@@ -93,6 +97,7 @@ def expand(s, case, build):
              .replace("$WORK", build)
              .replace("$SRC", SRC)
              .replace("$API", API)
+             .replace("$M2", M2)
              .replace("$AGENT", AGENT)
              .replace("$classes", os.path.join(WORK, "app-classes")))
 
@@ -190,7 +195,7 @@ def do_shell(where, case, build, cmd):
     env.update({
         "WORK": build, "CASE": case.dir if case else build, "BUILD": build, "SRC": SRC,
         "API": API, "AGENT": AGENT, "PLUGINS": case.plugins if case else build,
-        "classes": os.path.join(WORK, "app-classes"), "V": AGENT_VERSION,
+        "classes": os.path.join(WORK, "app-classes"), "V": AGENT_VERSION, "M2": M2,
     })
     r = subprocess.run(["bash", "-c", cmd], cwd=case.dir if case else build,
                        capture_output=True, text=True, env=env)

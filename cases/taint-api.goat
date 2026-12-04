@@ -188,7 +188,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-q", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.parameter:q"), "propagateReverse mirrors");
 |       }
@@ -316,7 +318,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-page", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.parameter:page"), "propagateReverse mirrors");
 |       }
@@ -539,7 +543,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-redirect", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.parameter:redirect"), "propagateReverse mirrors");
 |       }
@@ -667,7 +673,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-x-user", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.header:x-user"), "propagateReverse mirrors");
 |       }
@@ -795,7 +803,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-referer", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.header:referer"), "propagateReverse mirrors");
 |       }
@@ -1018,7 +1028,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-x-forwarded-for", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.header:x-forwarded-for"), "propagateReverse mirrors");
 |       }
@@ -1146,7 +1158,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-sid", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.cookie:sid"), "propagateReverse mirrors");
 |       }
@@ -1274,7 +1288,9 @@ F $CASE/app/taintprobe/Runner.java
 |     point("api-reverse-token", new Check() {
 |       public void run() throws Exception {
 |         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
-|         StringBuilder b = new StringBuilder("ab" + s);
+|         StringBuilder b = new StringBuilder("ab");
+|         b.append(s);
+|         TaintPropagation.propagateAppend(b, s, 2);
 |         TaintPropagation.propagateReverse(b);
 |         expect(range(b.toString(), 0, 3, "http.cookie:token"), "propagateReverse mirrors");
 |       }

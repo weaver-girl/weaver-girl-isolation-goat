@@ -66,3 +66,7 @@ jobs:
           # The default worker is 4 vCPU with 16G; the runner starts dozens of JVMs per group, and at
           # the default job count a starved JVM failed to initialise (a flake, not a policy finding).
           GOAT_JOBS: "4"
+          # The fw-* groups compile against framework jars in the local Maven repository, which the
+          # agent build above primes with the jars the weaver-girl plugins declare. A framework whose
+          # jar is still missing is skipped by scripts/gen-framework-cases.py rather than failing.
+          GOAT_M2: ${{ env.HOME }}/.m2/repository

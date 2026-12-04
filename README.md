@@ -39,8 +39,9 @@ Logs land under `target/goat/`.
 
 ## Scenarios
 
-The isolation suite is **284 cases** across 23 groups, plus a taint suite of **38 batches**
-holding **1232 independent flows** across 8 groups (`taint-*`).
+The isolation suite is **284 cases** across 23 groups; the taint suite is **38 batches** of bare-string
+flows and the framework suite is **99 batches** of flows inside real framework types, together
+**4934 independent flows** across 19 `taint-*` / `fw-*` groups.
 
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
@@ -72,13 +73,24 @@ The full list is the file contents; this table is the shape of each group.
 | `taint-multi` | 3 | several sources in one value, one finding per source at a sink, same-source folding and the 64-range cap |
 | `taint-handoff` | 1 | cross-thread carries through the JDK executors the agent hooks, plus the two manual carries a product uses for its own boundaries |
 | `taint-api` | 7 | every public propagation entry called directly, plus scope identity, `Taint.propagate`, `Taint.sink` and `sources()` |
+| `fw-spring-mvc` | 9 | taint flows whose values pass through Spring MVC shapes: path variables, query strings, view names, redirects, form actions and REST paths |
+| `fw-spring-jdbc` | 9 | prepared/formatted/batch/callable/named-parameter SQL text through the JDBC plugin |
+| `fw-tomcat` | 9 | request lines, headers, session ids, path info, query strings and error pages |
+| `fw-httpclient` | 9 | URIs and bodies on HttpClient request objects, plus headers, form params, proxy and cookies |
+| `fw-mybatis` | 9 | MyBatis-shaped statements, dynamic SQL, cache keys, result maps and type handlers |
+| `fw-hikari` | 9 | JDBC URLs, connection properties, pool names, validation queries and leases |
+| `fw-mysql-jdbc` | 9 | MySQL Connector/J URLs, statements, parameters, rewrites and batch inserts |
+| `fw-postgres-jdbc` | 9 | PostgreSQL JDBC URLs, statements, parameters, COPY and error paths |
+| `fw-netty` | 9 | payloads, chunks, channel attributes, idle events, HTTP and text frames through Netty buffers |
+| `fw-fastjson` | 9 | JSON values, keys, arrays, paths, serialisation and deserialisation |
+| `fw-spring-boot` | 9 | relaxed config keys, launch commands, actuator endpoints, banners and profiles |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
 agent build (its version, its bytecode level) are computed at run time; the parent-first package set
 is asserted literally because it *is* the policy under test.
 
-The taint groups are the exception to one-launch-per-case: the loader is the same on every launch,
+The taint and framework groups are the exception to one-launch-per-case: the loader is the same on every launch,
 only the data flow varies, so each `taint-*` case runs one JVM and many independent flows inside it,
 printing `PASS`/`FAIL` per flow and asserting `FAILED=0` plus a hash of the PASS set. `scripts/gen-taint-cases.py`
 builds those from a flow pool, and `scripts/check-taint-cases.py` (run in CI) fails if the generated

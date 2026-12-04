@@ -36,8 +36,8 @@ SKIP_BUILD=0 scripts/run-goat.sh
 
 ## 场景
 
-隔离套件共 **284 个用例**，分 23 个组；另有污点套件 **38 个批次**、共 **1232 个独立数据流**，
-分 8 个 `taint-*` 组。
+隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **99 个在真实框架类型内运行的批次**，
+合计 **4934 条独立数据流**、分 19 个 `taint-*` / `fw-*` 组。
 
 用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
 的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
@@ -69,12 +69,23 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `taint-multi` | 3 | 一个值里的多个来源各自保留标签、sink 按来源逐个上报、同源重复折叠与 64 区间上限 |
 | `taint-handoff` | 1 | 经 agent 挂钩的 JDK 执行器跨线程传递，以及产品自用边界的两种手动携带 |
 | `taint-api` | 7 | 直接调用每一个公开传播入口，以及 scope 标识、`Taint.propagate`、`Taint.sink`、`sources()` |
+| `fw-spring-mvc` | 9 | 值经过 Spring MVC 形态的污点流：路径变量、查询串、视图名、重定向、表单 action、REST 路径 |
+| `fw-spring-jdbc` | 9 | prepared/formatted/batch/callable/命名参数 SQL 文本，走 JDBC 插件 |
+| `fw-tomcat` | 9 | 请求行、头、会话 id、path info、查询串、错误页 |
+| `fw-httpclient` | 9 | HttpClient 请求对象的 URI 与 body，外加头、表单参数、代理与 cookie |
+| `fw-mybatis` | 9 | MyBatis 形态的语句、动态 SQL、缓存键、结果映射、类型处理器 |
+| `fw-hikari` | 9 | JDBC URL、连接属性、池名、校验语句、租约 |
+| `fw-mysql-jdbc` | 9 | MySQL Connector/J 的 URL、语句、参数、改写与批量插入 |
+| `fw-postgres-jdbc` | 9 | PostgreSQL JDBC 的 URL、语句、参数、COPY 与错误路径 |
+| `fw-netty` | 9 | 经 Netty 缓冲区的 payload、chunk、channel 属性、idle 事件、HTTP 与文本帧 |
+| `fw-fastjson` | 9 | JSON 值、键、数组、路径、序列化与反序列化 |
+| `fw-spring-boot` | 9 | relaxed 配置键、启动命令、actuator 端点、banner、profile |
 
 所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集
 则按字面断言，因为它*本身就是*被测策略。
 
-污点组是「每个用例一次 JVM 启动」的例外：加载器在每次启动时都相同，变化的只是数据流，因此
+污点组与框架组是「每个用例一次 JVM 启动」的例外：加载器在每次启动时都相同，变化的只是数据流，因此
 每个 `taint-*` 用例在一个 JVM 内跑许多条相互独立的数据流，逐条打印 `PASS`/`FAIL`，并断言
 `FAILED=0` 加上 PASS 集合的哈希。`scripts/gen-taint-cases.py` 从 flow 池生成这些用例；
 `scripts/check-taint-cases.py`（CI 中运行）一旦发现生成结果不再点名某个公开传播入口、source 类型
