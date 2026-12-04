@@ -53,6 +53,13 @@ REQUIRED = {
 }
 
 
+REQUIRED_FRAMEWORKS = [
+    "spring-mvc", "spring-jdbc", "spring-boot", "tomcat", "httpclient", "mybatis", "hikari",
+    "mysql-jdbc", "postgres-jdbc", "netty", "fastjson", "lettuce", "dubbo", "caffeine", "quartz",
+    "rxjava", "jackson", "jetty", "hibernate", "poi", "fastjson2", "okhttp", "jedis", "reactor",
+    "webflux", "opentelemetry",
+]
+
 def main():
     texts = {}
     for name in sorted(os.listdir(CASES)):
@@ -79,6 +86,9 @@ def main():
             if not present:
                 gaps.append((section, entry))
     fw = [n for n in texts if n.startswith("fw-")]
+    for name in REQUIRED_FRAMEWORKS:
+        if "fw-%s.goat" % name not in texts:
+            gaps.append(("framework groups", "missing fw-%s.goat" % name))
     if not fw:
         gaps.append(("framework groups", "no fw-*.goat file"))
     for n in fw:

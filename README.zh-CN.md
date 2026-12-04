@@ -36,8 +36,8 @@ SKIP_BUILD=0 scripts/run-goat.sh
 
 ## 场景
 
-隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **99 个在真实框架类型内运行的批次**，
-合计 **4934 条独立数据流**、分 19 个 `taint-*` / `fw-*` 组。
+隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **234 个在 26 个真实框架内运行的批次**，
+合计 **9974 条独立数据流**、分 34 个 `taint-*` / `fw-*` 组。
 
 用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
 的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
@@ -80,6 +80,21 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `fw-netty` | 9 | 经 Netty 缓冲区的 payload、chunk、channel 属性、idle 事件、HTTP 与文本帧 |
 | `fw-fastjson` | 9 | JSON 值、键、数组、路径、序列化与反序列化 |
 | `fw-spring-boot` | 9 | relaxed 配置键、启动命令、actuator 端点、banner、profile |
+| `fw-lettuce` | 9 | 经 Lettuce 的 Redis 命令、键、URI、pub/sub 频道、脚本与值 |
+| `fw-dubbo` | 9 | 服务接口、方法名、参数、分组、版本与 attachment |
+| `fw-caffeine` | 9 | 缓存键与值、loader 入参、统计、刷新与失效路径 |
+| `fw-quartz` | 9 | job key、cron 表达式、job data、trigger、listener 与实例 id |
+| `fw-rxjava` | 9 | 经 map、filter、error、buffer 各阶段的 Observable/Flowable 值 |
+| `fw-jackson` | 9 | JSON 节点、字段值、文档文本、JSON 路径、错误与树视图 |
+| `fw-jetty` | 9 | 经 Jetty 的请求 URI、头、查询串、会话、表单与错误页 |
+| `fw-hibernate` | 9 | HQL、SQL、参数、criteria、id 与缓存键 |
+| `fw-poi` | 9 | 电子表格单元格、sheet、公式、批注、页眉与超链接 |
+| `fw-fastjson2` | 9 | JSON 值、键、数组、路径、序列化与反序列化 |
+| `fw-okhttp` | 9 | 请求 URL、查询、头、body、cookie 与 tag |
+| `fw-jedis` | 9 | Redis 命令、键、字段、频道、脚本与值 |
+| `fw-reactor` | 9 | 经 map、filter、error、buffer 各阶段的 Mono/Flux 值 |
+| `fw-webflux` | 9 | WebFlux 路径、查询、头、表单数据、cookie 与 body |
+| `fw-opentelemetry` | 9 | span 属性、名称、baggage、事件、resource 与 link |
 
 所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集

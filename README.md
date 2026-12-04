@@ -40,8 +40,8 @@ Logs land under `target/goat/`.
 ## Scenarios
 
 The isolation suite is **284 cases** across 23 groups; the taint suite is **38 batches** of bare-string
-flows and the framework suite is **99 batches** of flows inside real framework types, together
-**4934 independent flows** across 19 `taint-*` / `fw-*` groups.
+flows and the framework suite is **234 batches** of flows inside 26 real frameworks, together
+**9974 independent flows** across 34 `taint-*` / `fw-*` groups.
 
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
@@ -84,6 +84,21 @@ The full list is the file contents; this table is the shape of each group.
 | `fw-netty` | 9 | payloads, chunks, channel attributes, idle events, HTTP and text frames through Netty buffers |
 | `fw-fastjson` | 9 | JSON values, keys, arrays, paths, serialisation and deserialisation |
 | `fw-spring-boot` | 9 | relaxed config keys, launch commands, actuator endpoints, banners and profiles |
+| `fw-lettuce` | 9 | Redis commands, keys, URIs, pub/sub channels, scripts and values through Lettuce |
+| `fw-dubbo` | 9 | service interfaces, method names, parameters, groups, versions and attachments |
+| `fw-caffeine` | 9 | cache keys and values, loader input, stats, refresh and invalidation paths |
+| `fw-quartz` | 9 | job keys, cron expressions, job data, triggers, listeners and instance ids |
+| `fw-rxjava` | 9 | Observable/Flowable values through map, filter, error and buffer stages |
+| `fw-jackson` | 9 | JSON nodes, field values, document text, JSON paths, errors and tree views |
+| `fw-jetty` | 9 | request URIs, headers, query strings, sessions, forms and error pages through Jetty |
+| `fw-hibernate` | 9 | HQL, SQL, parameters, criteria, ids and cache keys |
+| `fw-poi` | 9 | spreadsheet cells, sheets, formulas, comments, headers and hyperlinks |
+| `fw-fastjson2` | 9 | JSON values, keys, arrays, paths, serialisation and deserialisation |
+| `fw-okhttp` | 9 | request URLs, queries, headers, bodies, cookies and tags |
+| `fw-jedis` | 9 | Redis commands, keys, fields, channels, scripts and values |
+| `fw-reactor` | 9 | Mono/Flux values through map, filter, error and buffer stages |
+| `fw-webflux` | 9 | WebFlux paths, queries, headers, form data, cookies and bodies |
+| `fw-opentelemetry` | 9 | span attributes, names, baggage, events, resources and links |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the

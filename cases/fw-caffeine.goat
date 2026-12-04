@@ -1,0 +1,3313 @@
+# Taint flows inside real caffeine types, under the real agent with taint=true and the caffeine plugin.
+
+@case caffeine-01
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("cache-key-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.parameter:q"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.parameter:q"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.parameter:q"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.header:x-user"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.header:x-user"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.header:x-user"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.cookie:sid"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.cookie:sid"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.uri"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.uri"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.uri"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.uri"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.path"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.path"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.path"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.path"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "http.query"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "http.query"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "http.query"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-02
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("cache-key-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "http.query"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "custom:body"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "custom:body"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "custom:body"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "custom:body"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-key-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "key:" + v;
+|         expect(range(d, 4, 7, "custom:json"), "cache-key keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-key-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-key-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "key:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-key reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-key-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "cache-key" + v;
+|         expect(hasSource(d, "custom:json"), "cache-key through concat keeps the flow");
+|       }
+|     });
+|     point("cache-key-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("cache-key%s", v);
+|         expect(whole(d, "custom:json"), "cache-key through format keeps the flow");
+|       }
+|     });
+|     point("cache-key-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("cache-key" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "cache-key through upper keeps the flow");
+|       }
+|     });
+|     point("cache-key-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("cache-key" + v).trim();
+|         expect(whole(d, "custom:json"), "cache-key through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.parameter:q"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.parameter:q"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.parameter:q"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.header:x-user"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.header:x-user"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.header:x-user"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.cookie:sid"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.cookie:sid"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.uri"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-03
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("cache-value-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.uri"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.uri"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.uri"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.path"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.path"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.path"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.path"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "http.query"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "http.query"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "http.query"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "http.query"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "custom:body"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "custom:body"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "custom:body"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "custom:body"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("cache-value-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "val:" + v;
+|         expect(range(d, 4, 7, "custom:json"), "cache-value keeps the mark at its slice");
+|       }
+|     });
+|     point("cache-value-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the command sink: " + f);
+|       }
+|     });
+|     point("cache-value-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "val:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "cache-value reaches the sql sink: " + f);
+|       }
+|     });
+|     point("cache-value-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "cache-value" + v;
+|         expect(hasSource(d, "custom:json"), "cache-value through concat keeps the flow");
+|       }
+|     });
+|     point("cache-value-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("cache-value%s", v);
+|         expect(whole(d, "custom:json"), "cache-value through format keeps the flow");
+|       }
+|     });
+|     point("cache-value-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("cache-value" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "cache-value through upper keeps the flow");
+|       }
+|     });
+|     point("cache-value-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("cache-value" + v).trim();
+|         expect(whole(d, "custom:json"), "cache-value through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.parameter:q"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.parameter:q"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.parameter:q"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.header:x-user"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-04
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("loader-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.header:x-user"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.header:x-user"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.cookie:sid"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.cookie:sid"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.uri"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.uri"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.uri"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.uri"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.path"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.path"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.path"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.path"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "http.query"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "http.query"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "http.query"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "http.query"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "custom:body"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "custom:body"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "custom:body"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "loader through upper keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-05
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("loader-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "custom:body"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("loader-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "load:" + v;
+|         expect(range(d, 5, 8, "custom:json"), "loader keeps the mark at its slice");
+|       }
+|     });
+|     point("loader-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the command sink: " + f);
+|       }
+|     });
+|     point("loader-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "load:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "loader reaches the sql sink: " + f);
+|       }
+|     });
+|     point("loader-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "loader" + v;
+|         expect(hasSource(d, "custom:json"), "loader through concat keeps the flow");
+|       }
+|     });
+|     point("loader-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("loader%s", v);
+|         expect(whole(d, "custom:json"), "loader through format keeps the flow");
+|       }
+|     });
+|     point("loader-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("loader" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "loader through upper keeps the flow");
+|       }
+|     });
+|     point("loader-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("loader" + v).trim();
+|         expect(whole(d, "custom:json"), "loader through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.parameter:q"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.parameter:q"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.parameter:q"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.header:x-user"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.header:x-user"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.header:x-user"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.cookie:sid"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.cookie:sid"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.uri"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.uri"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.uri"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.uri"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.path"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.path"), "stats through concat keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-06
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("stats-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.path"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.path"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "http.query"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "http.query"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "http.query"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "http.query"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "custom:body"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "custom:body"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "custom:body"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "custom:body"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("stats-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "stat:" + v;
+|         expect(range(d, 5, 8, "custom:json"), "stats keeps the mark at its slice");
+|       }
+|     });
+|     point("stats-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the command sink: " + f);
+|       }
+|     });
+|     point("stats-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "stat:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "stats reaches the sql sink: " + f);
+|       }
+|     });
+|     point("stats-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "stats" + v;
+|         expect(hasSource(d, "custom:json"), "stats through concat keeps the flow");
+|       }
+|     });
+|     point("stats-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("stats%s", v);
+|         expect(whole(d, "custom:json"), "stats through format keeps the flow");
+|       }
+|     });
+|     point("stats-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("stats" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "stats through upper keeps the flow");
+|       }
+|     });
+|     point("stats-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("stats" + v).trim();
+|         expect(whole(d, "custom:json"), "stats through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.parameter:q"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.parameter:q"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.parameter:q"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.header:x-user"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.header:x-user"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.header:x-user"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.cookie:sid"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-07
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("refresh-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.cookie:sid"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.uri"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.uri"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.uri"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.uri"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.path"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.path"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.path"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.path"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "http.query"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "http.query"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "http.query"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "http.query"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "custom:body"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "custom:body"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "custom:body"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "custom:body"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     point("refresh-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "refresh:" + v;
+|         expect(range(d, 8, 11, "custom:json"), "refresh keeps the mark at its slice");
+|       }
+|     });
+|     point("refresh-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the command sink: " + f);
+|       }
+|     });
+|     point("refresh-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "refresh:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "refresh reaches the sql sink: " + f);
+|       }
+|     });
+|     point("refresh-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "refresh" + v;
+|         expect(hasSource(d, "custom:json"), "refresh through concat keeps the flow");
+|       }
+|     });
+|     point("refresh-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("refresh%s", v);
+|         expect(whole(d, "custom:json"), "refresh through format keeps the flow");
+|       }
+|     });
+|     point("refresh-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("refresh" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "refresh through upper keeps the flow");
+|       }
+|     });
+|     point("refresh-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("refresh" + v).trim();
+|         expect(whole(d, "custom:json"), "refresh through trim keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-08
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("invalidate-slice-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.parameter:q"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.parameter:q"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.parameter:q"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.parameter:q");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.parameter:q"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.header:x-user"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.header:x-user"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.header:x-user"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.header:x-user");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.header:x-user"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.cookie:sid"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.cookie:sid"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.cookie:sid"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.cookie:sid");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.cookie:sid"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.uri"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.uri"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.uri"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.uri"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.uri");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.uri"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.path"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.path"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.path"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.path"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.path");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.path"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "http.query"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "http.query"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "http.query"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+
+@case caffeine-09
+F $CASE/app/fwprobe/Runner.java
+| package fwprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| import com.github.benmanes.caffeine.cache.Caffeine;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   public static boolean hasSource(String text, String source) {
+|     return Taint.hasSource(text, source);
+|   }
+|
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("invalidate-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "http.query"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "http.query");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "http.query"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "custom:body"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "custom:body"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "custom:body"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "custom:body"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:body");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "custom:body"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     point("invalidate-slice-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "inv:" + v;
+|         expect(range(d, 4, 7, "custom:json"), "invalidate keeps the mark at its slice");
+|       }
+|     });
+|     point("invalidate-cmd-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the command sink: " + f);
+|       }
+|     });
+|     point("invalidate-sql-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "inv:" + v;
+|         java.util.List<String> f = findings(() -> SqlExecutionSink.observe(d));
+|         expect(f.size() == 1, "invalidate reaches the sql sink: " + f);
+|       }
+|     });
+|     point("invalidate-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = "invalidate" + v;
+|         expect(hasSource(d, "custom:json"), "invalidate through concat keeps the flow");
+|       }
+|     });
+|     point("invalidate-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = String.format("invalidate%s", v);
+|         expect(whole(d, "custom:json"), "invalidate through format keeps the flow");
+|       }
+|     });
+|     point("invalidate-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("invalidate" + v).toUpperCase();
+|         expect(whole(d, "custom:json"), "invalidate through upper keeps the flow");
+|       }
+|     });
+|     point("invalidate-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String v = "PAY"; Taint.tag(v, "custom:json");
+|         String d = ("invalidate" + v).trim();
+|         expect(whole(d, "custom:json"), "invalidate through trim keeps the flow");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ && cp "$(dirname "$AGENT")/plugins/weaver-girl-plugin-caffeine-1.0.0-SNAPSHOT.jar" plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp "$API:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar" app/fwprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes:$M2/com/github/ben-manes/caffeine/caffeine/3.2.4/caffeine-3.2.4.jar fwprobe.Runner
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0

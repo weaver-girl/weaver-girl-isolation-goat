@@ -36,7 +36,7 @@ X plugins=$CASE/plugins $classes app.App
 @expect contains VIS com.github.cc11001100.weavergirl.core.plugin.PluginLoader AgentClassLoader
 @expect contains VIS com.github.cc11001100.weavergirl.core.status.AgentStatus PARENT
 @expect contains VIS net.bytebuddy.ByteBuddy INVISIBLE
-@expect contains VIS org.objectweb.asm.ClassReader INVISIBLE
+@expect contains VIS org.objectweb.asm.ClassReader AgentClassLoader
 @expect contains VIS com.github.cc11001100.weavergirl.shade.org.slf4j.LoggerFactory PARENT
 @expect contains VIS org.slf4j.Logger INVISIBLE
 @expect contains VIS host.Peer PARENT
