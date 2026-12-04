@@ -36,7 +36,8 @@ SKIP_BUILD=0 scripts/run-goat.sh
 
 ## 场景
 
-套件共 **284 个用例**，分 23 个组。
+隔离套件共 **284 个用例**，分 23 个组；另有污点套件 **38 个批次**、共 **1232 个独立数据流**，
+分 8 个 `taint-*` 组。
 
 用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
 的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
@@ -52,10 +53,32 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `failure` (+`failure2`) | 15 | provider 找不到、init 抛异常不拖垮兄弟、registerInterceptors 抛异常、静态初始化失败、缺 SPI 被拒 |
 | `resource` + `resource2` | 12 | 插件自有资源 child-first、getResources 枚举自身路径 |
 | `concurrency` + `concurrency2` | 6 | 单拦截器被多线程并发命中（800/200 次全部记到） |
+| `edge-visibility` | 26 | 每一个父优先前缀、插件内部的 child-first 承诺、资源查找、插件自驱动的 ServiceLoader |
+| `edge-loader` | 21 | 能力标记与 allowlist/denylist、由文件名推导的能力名、jar 的私有 `lib/` 目录、夹带 agent 自身类的 jar |
+| `edge-weave` | 31 | 每一个 matcher 入口、通知组合、skip/proceed/suppress、优先级顺序、单次调用抛异常的拦截器、递归与嵌套类目标 |
+| `edge-deps` | 16 | depends 与 requires 的区别、requires 链塌陷、包导出与单类导出、同一包的两个导出方、`lib/` 优先级 |
+| `edge-compat` | 31 | 版本比较的每一个边界、校验和门禁、只告警的版本、同版本/旧版本/新版本重复的处理 |
+| `edge-failure` | 15 | 生命周期每个点的失败与仍存活的兄弟插件、损坏的 provider 与 jar、抛异常的拦截器 |
+| `edge-resource` | 11 | 自有优先与父回退的资源、目录条目、前导斜杠、properties 文件 |
+| `edge-concurrency` | 5 | 单拦截器在 1/4/16 线程下、同一方法两个插件、init 期间的后台线程 |
+| `taint-smoke` | 1 | 批次 runner 在真实 agent 上的自检：4 条核心流 + 一个命令 sink |
+| `taint-shapes` | 16 | 每一个 JDK 字符串变换与 StringBuilder 变更、16 种 source 标签、6 种值形态，断言标记保留及其位置 |
+| `taint-sinks` | 2 | 命令执行、SQL、通用 sink，覆盖所有 source 类型，外加集合与带标记对象、干净参数不出告警 |
+| `taint-scope` | 4 | 嵌套 scope、跨线程快照、包装任务、单值/单来源/整组净化 |
+| `taint-chains` | 4 | 两次与三次操作串联，标记必须经得起每一跳 |
+| `taint-multi` | 3 | 一个值里的多个来源各自保留标签、sink 按来源逐个上报、同源重复折叠与 64 区间上限 |
+| `taint-handoff` | 1 | 经 agent 挂钩的 JDK 执行器跨线程传递，以及产品自用边界的两种手动携带 |
+| `taint-api` | 7 | 直接调用每一个公开传播入口，以及 scope 标识、`Taint.propagate`、`Taint.sink`、`sources()` |
 
 所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集
 则按字面断言，因为它*本身就是*被测策略。
+
+污点组是「每个用例一次 JVM 启动」的例外：加载器在每次启动时都相同，变化的只是数据流，因此
+每个 `taint-*` 用例在一个 JVM 内跑许多条相互独立的数据流，逐条打印 `PASS`/`FAIL`，并断言
+`FAILED=0` 加上 PASS 集合的哈希。`scripts/gen-taint-cases.py` 从 flow 池生成这些用例；
+`scripts/check-taint-cases.py`（CI 中运行）一旦发现生成结果不再点名某个公开传播入口、source 类型
+或 sink 类型，就判定失败。
 
 只跑某一组用 `GOAT_ONLY=loader`；并行跑多组用 `GOAT_JOBS=N`。
 

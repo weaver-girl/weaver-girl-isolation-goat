@@ -1,0 +1,1215 @@
+# Several distinct sources in one value: each keeps its own label, and a sink reports
+# one finding per source rather than one per value.
+
+@case multi-01
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("multi-aq-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aq-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:q");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:q") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:q") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-apage-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:page");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:page") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:page") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-aredirect-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.parameter:redirect");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.parameter:redirect") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.parameter:redirect") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_user-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-user");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-user") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-user") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-areferer-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:referer");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:referer") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:referer") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case multi-02
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("multi-ax_forwarded_for-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-ax_forwarded_for-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.header:x-forwarded-for");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.header:x-forwarded-for") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-asid-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:sid");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:sid") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:sid") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bhttp.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "http.uri");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "http.uri"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("http.uri"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bhttp.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "http.path");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "http.path"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("http.path"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bhttp.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "http.query");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "http.query"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("http.query"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bbody", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "custom:body");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "custom:body"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("custom:body"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bjson", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "custom:json");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "custom:json"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("custom:json"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bxml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "custom:xml");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "custom:xml"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("custom:xml"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bform_field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "custom:form-field");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "custom:form-field"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("custom:form-field"), "one finding per source: " + f);
+|       }
+|     });
+|     point("multi-atoken-bupload_name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String x = "PAY"; Taint.tag(x, "http.cookie:token");
+|         String y = "ZAP"; Taint.tag(y, "custom:upload-name");
+|         String d = x + "|" + y;
+|         expect(Taint.hasSource(d, "http.cookie:token") && Taint.hasSource(d, "custom:upload-name"), "both sources on the result");
+|         java.util.Set<String> found = new java.util.HashSet<String>();
+|         java.util.List<String> f = findings(() -> CommandExecutionSink.observe(d));
+|         for (String s : f) { found.add(s.substring(0, s.indexOf('@'))); }
+|         expect(found.contains("http.cookie:token") && found.contains("custom:upload-name"), "one finding per source: " + f);
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case repeat-03
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("fold-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.parameter:q");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.parameter:q"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.parameter:q:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.parameter:page");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.parameter:page"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.parameter:page:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.parameter:redirect");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.parameter:redirect"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.parameter:redirect:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.header:x-user");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.header:x-user"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.header:x-user:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.header:referer");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.header:referer"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.header:referer:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.header:x-forwarded-for");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.header:x-forwarded-for"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.header:x-forwarded-for:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.cookie:sid");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.cookie:sid"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.cookie:sid:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     point("fold-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 20; i++) { String part = "P" + i + "Y"; Taint.tag(part, "http.cookie:token");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "every append carried the same source");
+|         expect(Taint.hasSource(d, "http.cookie:token"), "the source is still named after folding");
+|       }
+|     });
+|     point("budget-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); System.out.println("BUDGET-start");
+|         StringBuilder b = new StringBuilder();
+|         for (int i = 0; i < 80; i++) { String part = "x"; Taint.tag(part, "http.cookie:token:iplaceholder");
+|           b.append(part); }
+|         String d = b.toString();
+|         expect(Taint.isTainted(d), "past the 64-range cap the value stays tainted");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner

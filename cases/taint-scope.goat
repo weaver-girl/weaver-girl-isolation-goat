@@ -1,0 +1,1358 @@
+# Scope and hand-off: nested scopes, snapshots crossing threads, wrapped tasks, and
+# sanitisers that clear one value, one source, or a whole group.
+
+@case scope-01
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("nested-scope-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case scope-02
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("nested-scope-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     point("nested-scope-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         Taint.openScope();
+|         expect(Taint.isTainted(s), "the inner scope inherits the outer mark");
+|         Taint.closeScope();
+|         expect(Taint.isTainted(s), "closing the inner scope keeps the outer mark");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "both scopes closed, the tag is gone");
+|       }
+|     });
+|     point("snapshot-thread-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         Object snap = Taint.captureContext();
+|         final String[] seen = new String[1];
+|         Thread t = new Thread(() -> { Taint.restoreContext(snap); seen[0] = String.valueOf(Taint.isTainted(s)); });
+|         t.start(); t.join();
+|         expect("true".equals(seen[0]), "a restored snapshot carries the mark");
+|       }
+|     });
+|     point("wrap-runnable-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         final String[] seen = new String[1];
+|         java.util.concurrent.Callable<Void> task = Taint.wrap(() -> { seen[0] = String.valueOf(Taint.isTainted(s)); return null; });
+|         new Thread(() -> { try { task.call(); } catch (Exception e) { } }).start();
+|         Thread.sleep(50);
+|         expect("true".equals(seen[0]), "a wrapped task carries the scope");
+|       }
+|     });
+|     point("wrap-callable-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         java.util.concurrent.Callable<String> task = Taint.wrap(() -> String.valueOf(Taint.isTainted(s)));
+|         expect("true".equals(task.call()), "a wrapped callable carries the scope");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case sanitise-03
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("untaint-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:q");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:q:2");
+|         expect(Taint.untaint(a, "http.parameter:q"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.parameter:q:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:q");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:q");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:page");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:page:2");
+|         expect(Taint.untaint(a, "http.parameter:page"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.parameter:page:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:page");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:page");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:redirect");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:redirect:2");
+|         expect(Taint.untaint(a, "http.parameter:redirect"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.parameter:redirect:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.parameter:redirect");
+|         String b = "PAY"; Taint.tag(b, "http.parameter:redirect");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:x-user");
+|         String b = "PAY"; Taint.tag(b, "http.header:x-user:2");
+|         expect(Taint.untaint(a, "http.header:x-user"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.header:x-user:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:x-user");
+|         String b = "PAY"; Taint.tag(b, "http.header:x-user");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:referer");
+|         String b = "PAY"; Taint.tag(b, "http.header:referer:2");
+|         expect(Taint.untaint(a, "http.header:referer"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.header:referer:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:referer");
+|         String b = "PAY"; Taint.tag(b, "http.header:referer");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:x-forwarded-for");
+|         String b = "PAY"; Taint.tag(b, "http.header:x-forwarded-for:2");
+|         expect(Taint.untaint(a, "http.header:x-forwarded-for"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.header:x-forwarded-for:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.header:x-forwarded-for");
+|         String b = "PAY"; Taint.tag(b, "http.header:x-forwarded-for");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.cookie:sid");
+|         String b = "PAY"; Taint.tag(b, "http.cookie:sid:2");
+|         expect(Taint.untaint(a, "http.cookie:sid"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.cookie:sid:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.cookie:sid");
+|         String b = "PAY"; Taint.tag(b, "http.cookie:sid");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.cookie:token");
+|         String b = "PAY"; Taint.tag(b, "http.cookie:token:2");
+|         expect(Taint.untaint(a, "http.cookie:token"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.cookie:token:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.cookie:token");
+|         String b = "PAY"; Taint.tag(b, "http.cookie:token");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.uri");
+|         String b = "PAY"; Taint.tag(b, "http.uri:2");
+|         expect(Taint.untaint(a, "http.uri"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.uri:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.uri");
+|         String b = "PAY"; Taint.tag(b, "http.uri");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.path");
+|         String b = "PAY"; Taint.tag(b, "http.path:2");
+|         expect(Taint.untaint(a, "http.path"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.path:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.path");
+|         String b = "PAY"; Taint.tag(b, "http.path");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.query");
+|         String b = "PAY"; Taint.tag(b, "http.query:2");
+|         expect(Taint.untaint(a, "http.query"), "untaint one source");
+|         expect(Taint.hasSource(b, "http.query:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "http.query");
+|         String b = "PAY"; Taint.tag(b, "http.query");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:body");
+|         String b = "PAY"; Taint.tag(b, "custom:body:2");
+|         expect(Taint.untaint(a, "custom:body"), "untaint one source");
+|         expect(Taint.hasSource(b, "custom:body:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:body");
+|         String b = "PAY"; Taint.tag(b, "custom:body");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:json");
+|         String b = "PAY"; Taint.tag(b, "custom:json:2");
+|         expect(Taint.untaint(a, "custom:json"), "untaint one source");
+|         expect(Taint.hasSource(b, "custom:json:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:json");
+|         String b = "PAY"; Taint.tag(b, "custom:json");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case sanitise-04
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("untaint-one-source-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:xml");
+|         String b = "PAY"; Taint.tag(b, "custom:xml:2");
+|         expect(Taint.untaint(a, "custom:xml"), "untaint one source");
+|         expect(Taint.hasSource(b, "custom:xml:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:xml");
+|         String b = "PAY"; Taint.tag(b, "custom:xml");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:form-field");
+|         String b = "PAY"; Taint.tag(b, "custom:form-field:2");
+|         expect(Taint.untaint(a, "custom:form-field"), "untaint one source");
+|         expect(Taint.hasSource(b, "custom:form-field:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:form-field");
+|         String b = "PAY"; Taint.tag(b, "custom:form-field");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     point("untaint-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         expect(Taint.untaint(s), "untaint removes the mark");
+|         expect(!Taint.isTainted(s), "the value is clean");
+|       }
+|     });
+|     point("untaint-one-source-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:upload-name");
+|         String b = "PAY"; Taint.tag(b, "custom:upload-name:2");
+|         expect(Taint.untaint(a, "custom:upload-name"), "untaint one source");
+|         expect(Taint.hasSource(b, "custom:upload-name:2"), "the other source survives");
+|       }
+|     });
+|     point("untaint-all-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String a = "PAY"; Taint.tag(a, "custom:upload-name");
+|         String b = "PAY"; Taint.tag(b, "custom:upload-name");
+|         expect(Taint.untaintAll(a, b) >= 1, "untaintAll clears every value");
+|         expect(!Taint.isTainted(a) && !Taint.isTainted(b), "both are clean");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner

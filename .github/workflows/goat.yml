@@ -52,6 +52,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # A generated suite can silently stop covering an entry; this fails on a gap before the run.
+      - name: Check taint coverage
+        run: python3 scripts/check-taint-cases.py
+
       - name: Run the GOAT
         run: scripts/run-goat.sh
         env:
@@ -59,3 +63,6 @@ jobs:
             ${{ github.workspace }}/.core/weaver-girl-agent/target/weaver-girl-agent-1.0.0-SNAPSHOT.jar
           WEAVER_GIRL_API:
             ${{ github.workspace }}/.core/weaver-girl-api/target/weaver-girl-api-1.0.0-SNAPSHOT.jar
+          # The default worker is 4 vCPU with 16G; the runner starts dozens of JVMs per group, and at
+          # the default job count a starved JVM failed to initialise (a flake, not a policy finding).
+          GOAT_JOBS: "4"

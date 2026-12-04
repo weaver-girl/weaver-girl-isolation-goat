@@ -1,0 +1,1502 @@
+# Chained operations: a mark has to survive every hop, not just the first, through
+# wrapper/unwrap pairs and array and builder round trips.
+
+@case chain-01
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("chain-concat-sub-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-sub-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = ("<" + s + ">").substring(1, 4);
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sub-concat-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = "[" + s.substring(0, 3) + "]";   // mark sits at [1,4)
+|         expect(range(d, 1, 4, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case chain-02
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("chain-concat-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-concat-upper-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = ("a" + s).toUpperCase();
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-trim-replace-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = ("  " + s + "  ").trim().replace("P", "R");
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-format-trim-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = String.format("%s", s).trim();
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case chain-03
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("chain-join-split-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-join-split-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = String.join("|", ("a" + s).split("PAY")[0], "z");
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-tostring-upper-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = new StringBuilder().append(s).toString().toUpperCase();
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
+
+@case chain-04
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("chain-sb-delete-sub-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-sb-delete-sub-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = new StringBuilder("xy" + s).delete(0, 2).toString().substring(0, 2);
+|         expect(range(d, 0, 2, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-chararray-join-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = String.join("", "q", new String(s.toCharArray()));
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-q", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:q");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.parameter:q"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-page", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:page");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.parameter:page"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-redirect", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.parameter:redirect");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.parameter:redirect"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-x-user", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-user");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.header:x-user"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-referer", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:referer");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.header:referer"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-x-forwarded-for", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.header:x-forwarded-for");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.header:x-forwarded-for"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-sid", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:sid");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.cookie:sid"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-token", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.cookie:token");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.cookie:token"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-http.uri", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.uri");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.uri"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-http.path", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.path");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.path"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-http.query", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "http.query");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "http.query"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-body", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:body");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "custom:body"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-json", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:json");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "custom:json"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-xml", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:xml");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "custom:xml"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-form-field", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:form-field");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "custom:form-field"), "the mark survives the chain");
+|       }
+|     });
+|     point("chain-bytes-format-upload-name", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "custom:upload-name");
+|         String d = String.format("[%s]", new String(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+|         expect(whole(d, "custom:upload-name"), "the mark survives the chain");
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner

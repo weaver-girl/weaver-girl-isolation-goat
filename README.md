@@ -39,7 +39,8 @@ Logs land under `target/goat/`.
 
 ## Scenarios
 
-The suite is **284 cases** across 23 groups.
+The isolation suite is **284 cases** across 23 groups, plus a taint suite of **38 batches**
+holding **1232 independent flows** across 8 groups (`taint-*`).
 
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
@@ -63,11 +64,25 @@ The full list is the file contents; this table is the shape of each group.
 | `edge-failure` | 15 | a failure at each lifecycle point with a sibling that survives, corrupt providers and jars, a throwing interceptor |
 | `edge-resource` | 11 | own-first and parent-fallback resources, directory entries, leading slashes, properties files |
 | `edge-concurrency` | 5 | one interceptor under 1/4/16 threads, two plugins on one method, a background thread during init |
+| `taint-smoke` | 1 | the batch runner against the real agent: four core flows and a command sink |
+| `taint-shapes` | 16 | every JDK string transform and StringBuilder mutation, over 16 source labels and 6 value shapes, asserting the mark kept and where it sits |
+| `taint-sinks` | 2 | command execution, SQL and the generic sink, over every source kind, plus collections, tagged objects, and clean arguments that must stay silent |
+| `taint-scope` | 4 | nested scopes, snapshots crossing threads, wrapped tasks, and sanitisers clearing one value, one source or a whole group |
+| `taint-chains` | 4 | two- and three-operation chains where the mark must survive every hop |
+| `taint-multi` | 3 | several sources in one value, one finding per source at a sink, same-source folding and the 64-range cap |
+| `taint-handoff` | 1 | cross-thread carries through the JDK executors the agent hooks, plus the two manual carries a product uses for its own boundaries |
+| `taint-api` | 7 | every public propagation entry called directly, plus scope identity, `Taint.propagate`, `Taint.sink` and `sources()` |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
 agent build (its version, its bytecode level) are computed at run time; the parent-first package set
 is asserted literally because it *is* the policy under test.
+
+The taint groups are the exception to one-launch-per-case: the loader is the same on every launch,
+only the data flow varies, so each `taint-*` case runs one JVM and many independent flows inside it,
+printing `PASS`/`FAIL` per flow and asserting `FAILED=0` plus a hash of the PASS set. `scripts/gen-taint-cases.py`
+builds those from a flow pool, and `scripts/check-taint-cases.py` (run in CI) fails if the generated
+suite stops naming any public propagation entry, source kind or sink kind.
 
 Run one group with `GOAT_ONLY=loader`; run groups in parallel with `GOAT_JOBS=N`.
 

@@ -167,7 +167,13 @@ def do_run(where, case, agent_args, cp, main):
             capture_output=True, text=True, timeout=120, cwd=case.dir)
         out, err, case.exit = r.stdout, r.stderr, r.returncode
     except subprocess.TimeoutExpired as e:
-        out, err, case.exit = (e.stdout or ""), (e.stderr or ""), "timeout"
+        # A timed-out run hands back the raw pipe content, which is bytes even with text=True;
+        # decoding here keeps the case log writable and the assertions reading real text.
+        def text(value):
+            if value is None:
+                return ""
+            return value.decode("utf-8", "replace") if isinstance(value, bytes) else value
+        out, err, case.exit = text(e.stdout), text(e.stderr), "timeout"
     case.raw = out + err
     with open(case.log, "w") as f:
         f.write(case.raw)

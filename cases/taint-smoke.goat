@@ -1,0 +1,140 @@
+# Smoke: the batch runner works against the real agent with taint=true.
+
+@case smoke-core-flows
+F $CASE/app/taintprobe/Runner.java
+| package taintprobe;
+|
+| import com.github.cc11001100.weavergirl.api.taint.Taint;
+| import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
+| import com.github.cc11001100.weavergirl.api.taint.TaintPropagation;
+| import com.github.cc11001100.weavergirl.api.taint.HttpSourceCapture;
+| import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
+| import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
+| import com.github.cc11001100.weavergirl.api.taint.TaintRange;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEvent;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+|
+| public final class Runner {
+|   public interface Check { void run() throws Exception; }
+|
+|   static int pass;
+|   static int failed;
+|   static final StringBuilder NAMES = new StringBuilder();
+|
+|   public static void point(String name, Check check) {
+|     try {
+|       check.run();
+|       pass++;
+|       NAMES.append(name).append('\n');
+|       System.out.println("PASS " + name);
+|     } catch (Throwable t) {
+|       failed++;
+|       System.out.println("FAIL " + name + " :: " + t);
+|     } finally {
+|       while (Taint.hasScope()) {
+|         Taint.closeScope();
+|       }
+|     }
+|   }
+|
+|   public static void expect(boolean ok, String message) {
+|     if (!ok) {
+|       throw new IllegalStateException(message);
+|     }
+|   }
+|
+|   /** Exactly one mark, covering [start,end) of `text` and labelled `source`. */
+|   public static boolean range(String text, int start, int end, String source) {
+|     java.util.List<TaintRange> ranges = Taint.ranges(text);
+|     if (ranges.size() != 1) {
+|       return false;
+|     }
+|     TaintRange r = ranges.get(0);
+|     return r.getStart() == start && r.getEnd() == end && source.equals(r.getSource());
+|   }
+|
+|   /** A mark labelled `source` that covers the whole of `text`. */
+|   public static boolean whole(String text, String source) {
+|     return range(text, 0, text.length(), source);
+|   }
+|
+|   /** The findings one sink call produced, as "source@start-end" strings in emission order. */
+|   public static java.util.List<String> findings(Runnable sink) {
+|     InterceptorEventPublisher.getInstance().clearHistory();
+|     sink.run();
+|     java.util.List<String> out = new java.util.ArrayList<String>();
+|     for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
+|       if (!TaintFindings.EVENT_TYPE.equals(e.getType())) {
+|         continue;
+|       }
+|       out.add(e.getAttributes().get("source") + "@" + e.getAttributes().get("start")
+|           + "-" + e.getAttributes().get("end"));
+|     }
+|     return out;
+|   }
+|
+|   private static long fnv() {
+|     long h = 0xcbf29ce484222325L;
+|     for (int i = 0; i < NAMES.length(); i++) {
+|       h ^= NAMES.charAt(i);
+|       h *= 0x100000001b3L;
+|     }
+|     return h;
+|   }
+|
+|   public static void main(String[] args) throws Exception {
+|     point("concat-offset", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "p:q");
+|         String d = "a" + s + "b";
+|         expect(range(d, 1, 4, "p:q"), "concat slices at its offset");
+|       }
+|     });
+|     point("substring-slice", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "xxPAYyy"; Taint.tag(s, "p:q");
+|         String d = s.substring(2, 5);
+|         expect(range(d, 0, 3, "p:q"), "substring keeps the covered slice");
+|       }
+|     });
+|     point("tag-without-scope", new Check() {
+|       public void run() throws Exception {
+|         String s = "PAY"; Taint.tag(s, "p:q");
+|         expect(!Taint.isTainted(s), "a tag outside a scope is a no-op");
+|       }
+|     });
+|     point("closed-scope-drops", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "p:q");
+|         Taint.closeScope();
+|         expect(!Taint.isTainted(s), "closing the scope drops its tags");
+|       }
+|     });
+|     point("sanitizer-clears", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "PAY"; Taint.tag(s, "p:q");
+|         expect(Taint.untaint(s), "untaint reports a mark removed");
+|         expect(!Taint.isTainted(s), "the value is clean afterwards");
+|       }
+|     });
+|     point("command-sink", new Check() {
+|       public void run() throws Exception {
+|         Taint.openScope(); String s = "rm -rf"; Taint.tag(s, "p:c");
+|         java.util.List<String> f = findings(() -> {
+|           CommandExecutionSink.observe("echo " + s);
+|         });
+|         expect(f.size() == 1, "one finding");
+|         expect(f.get(0).equals("p:c@5-11"), "slice after the clean prefix: " + f);
+|       }
+|     });
+|     System.out.println("POINTS=" + (pass + failed) + " PASSED=" + pass + " FAILED=" + failed);
+|     System.out.println("HASH=" + Long.toHexString(fnv()));
+|   }
+| }
+@expect contains POINTS=
+@expect contains PASSED=
+@expect contains FAILED=0
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-taint-"*.jar plugins/ || true
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $API app/taintprobe/Runner.java
+X taint=true,plugins=$CASE/plugins $CASE/appc:$classes taintprobe.Runner
