@@ -24,6 +24,8 @@ per case. Format (one directive per line):
                                   is the output of this one launch
     A <dir>                       copy the shared application classes into <dir>
     E <shell>                     run a shell command in the case dir (exotic jars, jar surgery)
+    B <shell>                     like E but detached, so it outlives the step and can change the
+                                  plugin directory while X holds the JVM (hot add / remove)
 
 $WORK is the group build dir, $CASE the case dir, $SRC the fixtures dir, $API/$AGENT the jars,
 $classes the shared app classes. Same names are exported as environment variables to E.
@@ -209,6 +211,20 @@ def do_copy_app(where, build, target):
     copy_tree(os.path.join(WORK, "app-classes"), target)
 
 
+def do_background(where, case, build, cmd):
+    """Start a command detached so it keeps running after the E step returns."""
+    env = dict(os.environ)
+    env.update({
+        "WORK": build, "CASE": case.dir if case else build, "BUILD": build, "SRC": SRC,
+        "API": API, "AGENT": AGENT, "PLUGINS": case.plugins if case else build,
+        "classes": os.path.join(WORK, "app-classes"), "V": AGENT_VERSION, "M2": M2,
+    })
+    subprocess.Popen(
+        ["bash", "-c", cmd], cwd=case.dir if case else build, env=env,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+
+
 def do_shell(where, case, build, cmd):
     env = dict(os.environ)
     env.update({
@@ -369,6 +385,12 @@ def run_group(path, only):
         elif kind == "E":
             flush_jar()
             do_shell(where(), st["case"], build, rest)
+        elif kind == "B":
+            # A detached background command: it must outlive the E step and act while X holds the
+            # JVM (a jar dropped or removed mid-run). The driver's own process group is not its
+            # parent, so the shell's exit does not kill it.
+            flush_jar()
+            do_background(where(), st["case"], build, rest)
         else:
             fail(where(), "unrecognised line: " + line)
     flush_case()

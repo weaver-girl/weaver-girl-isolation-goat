@@ -44,6 +44,9 @@ flows and the framework suite is **234 batches** of flows inside 26 real framewo
 **15 loop cases**, together **113,654 independent flows** across 37 `taint-*` / `fw-*` / `scale-*`
 groups.
 
+The capability suite adds 14 cases over the base's public plugin API and packaging
+contracts. See `ROADMAP.md` for what is still uncovered and the findings new cases produced.
+
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
 The full list is the file contents; this table is the shape of each group.
@@ -103,6 +106,10 @@ The full list is the file contents; this table is the shape of each group.
 | `scale-core` | 5 | 34,560 flows across servlet, Spring, Tomcat, HttpClient, JDBC, MyBatis, Fastjson and Netty entry scenes, as parameterised loops over source × scene × transform × sink |
 | `scale-frames` | 5 | 34,560 flows through protocol and framework frames: Tomcat sessions, Spring redirects, Jetty sessions, OkHttp cookies, WebFlux forms, Dubbo attachments, Lettuce and Jedis commands, Quartz crons, Hibernate HQL, POI cells, OpenTelemetry baggage |
 | `scale-sinks` | 5 | 34,560 flows of real attacker payload shapes (SQL tail, comment, XSS, subshell, traversal, LDAP, XXE, JSON breakout, header injection, EL, log forging, open redirect) to every sink kind |
+| `cap-services` | 3 | services published through the context and read by a dependent plugin, event listeners, and data exporters |
+| `cap-plugin-api` | 4 | typed configuration (`getConfigBoolean/Int/Long/Enum`, `getAllConfig`), event-transformer governance, call-site tracking, and the custom-transformer escape |
+| `cap-packaging` | 4 | every shipped capability jar: no `module-info.class`, has an SPI declaration, does not bundle the API, carries its capability marker |
+| `cap-lifecycle` | 3 | a jar added at runtime is loaded (known defect recorded), a removed jar unloads its plugin and drops its interceptors, a disabled requirement suspends its dependents |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
@@ -121,6 +128,7 @@ Run one group with `GOAT_ONLY=loader`; run groups in parallel with `GOAT_JOBS=N`
 
 - weaver-girl loader model and the "Stress range" section (named by weaver-girl itself): `docs/classloader-architecture.md`
 - the plugin contract: `docs/plugin-developer-guide.md` in weaver-girl
+- this repository's own coverage audit and roadmap: [`ROADMAP.md`](ROADMAP.md)
 
 ## License
 

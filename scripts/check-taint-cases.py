@@ -55,6 +55,8 @@ REQUIRED = {
 
 REQUIRED_SCALE_GROUPS = ["scale-core", "scale-frames", "scale-sinks"]
 
+REQUIRED_CAPABILITY_GROUPS = ["cap-plugin-api", "cap-services", "cap-packaging", "cap-lifecycle"]
+
 REQUIRED_FRAMEWORKS = [
     "spring-mvc", "spring-jdbc", "spring-boot", "tomcat", "httpclient", "mybatis", "hikari",
     "mysql-jdbc", "postgres-jdbc", "netty", "fastjson", "lettuce", "dubbo", "caffeine", "quartz",
@@ -66,7 +68,7 @@ def main():
     texts = {}
     for name in sorted(os.listdir(CASES)):
         if (name.startswith("taint-") or name.startswith("fw-")
-                or name.startswith("scale-")) and name.endswith(".goat"):
+                or name.startswith("scale-") or name.startswith("cap-")) and name.endswith(".goat"):
             texts[name] = open(os.path.join(CASES, name)).read()
     if not texts:
         print("FAIL: no taint-*.goat or fw-*.goat files")
@@ -89,6 +91,9 @@ def main():
             if not present:
                 gaps.append((section, entry))
     fw = [n for n in texts if n.startswith("fw-")]
+    for name in REQUIRED_CAPABILITY_GROUPS:
+        if "%s.goat" % name not in texts:
+            gaps.append(("capability groups", "missing %s.goat" % name))
     for name in REQUIRED_SCALE_GROUPS:
         if "%s.goat" % name not in texts:
             gaps.append(("scale groups", "missing %s.goat" % name))

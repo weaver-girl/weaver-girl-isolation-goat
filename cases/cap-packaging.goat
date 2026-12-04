@@ -1,0 +1,23 @@
+# Packaging invariants: every shipped capability jar is a plain class-path jar, declares a plugin
+# name the loader can key on, and does not bundle the shared API. One case scans every jar, so a new
+# capability that breaks a rule fails the run rather than only the jar a hand-written case named.
+
+@case no-module-descriptor-in-any-capability-jar
+E cd $CASE && bad=$(for j in "$(dirname "$AGENT")/plugins/"*.jar; do unzip -l "$j" 2>/dev/null | grep -q module-info.class && echo "$j"; done); echo "md=$bad" > scan.txt; echo "SCAN md=[$bad]"
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(cat scan.txt) = "md="
+
+@case every-capability-jar-has-a-spi
+E cd $CASE && bad=$(for j in "$(dirname "$AGENT")/plugins/"*.jar; do unzip -l "$j" 2>/dev/null | grep -q "META-INF/services/com.github.cc11001100.weavergirl.api.plugin.WeaverPlugin" || echo "$j"; done); echo "spi=$bad" > scan.txt
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(cat scan.txt) = "spi="
+
+@case capability-jars-do-not-bundle-the-api
+E cd $CASE && bad=$(for j in "$(dirname "$AGENT")/plugins/"*.jar; do unzip -l "$j" 2>/dev/null | grep -q "weavergirl/api/plugin/WeaverPlugin.class" && echo "$j"; done); echo "api=$bad" > scan.txt
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(cat scan.txt) = "api="
+
+@case every-capability-jar-carries-its-capability-marker
+E cd $CASE && bad=$(for j in "$(dirname "$AGENT")/plugins/"*.jar; do unzip -l "$j" 2>/dev/null | grep -q weavergirl-capabilities || echo "$j"; done); echo "mark=$bad" > scan.txt
+X plugins=$CASE/plugins $classes app.App
+@expect eq $(cat scan.txt) = "mark="

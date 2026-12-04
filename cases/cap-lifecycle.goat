@@ -1,0 +1,90 @@
+# Deployment lifecycle: a jar added after startup is loaded and fires, a removed jar unloads its
+# plugin and the requirement chain drops, and a disabled plugin is suspended rather than unloaded.
+
+@case jar-added-at-runtime-fires
+# KNOWN DEFECT (ROADMAP P3): the watcher loads the jar, but the new interceptor does not reach a
+# class that was already loaded, so `LATE fired` is absent today. When the defect is fixed this
+# `absent` turns red and the expectation flips to `contains`.
+F $CASE/p/Late.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Late extends AbstractPlugin {
+|   public String name() { return "late"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> System.out.println("LATE fired")).build());
+|   }
+| }
+F $CASE/app/Wait.java
+| package app;
+| public class Wait {
+|   public static void main(String[] a) throws Exception {
+|     Thread.sleep(4000);
+|     System.out.println("WARD ping=" + Target.ping());
+|   }
+| }
+C $CASE/c $CASE/p/Late.java
+J $CASE/staged/late.jar $CASE/c p.Late
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $classes app/Wait.java
+B cd $CASE && sleep 1 && mkdir -p plugins && cp staged/late.jar plugins/
+X plugins=$CASE/plugins $CASE/appc:$classes app.Wait
+@expect contains Loaded plugin JAR: late.jar
+@expect absent LATE fired
+@expect contains WARD ping=1
+
+@case jar-removed-unloads-plugin
+F $CASE/p/Gone.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Gone extends AbstractPlugin {
+|   public String name() { return "gone"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> System.out.println("GONE fired")).build());
+|   }
+|   public void destroy() { System.out.println("GONE destroyed"); }
+| }
+F $CASE/app/Once.java
+| package app;
+| public class Once {
+|   public static void main(String[] a) throws Exception {
+|     System.out.println("FIRST ping=" + Target.ping());
+|     Thread.sleep(7000);
+|     System.out.println("SECOND ping=" + Target.ping());
+|   }
+| }
+C $CASE/c $CASE/p/Gone.java
+J $CASE/plugins/gone.jar $CASE/c p.Gone
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $classes app/Once.java
+B cd $CASE && sleep 1.5 && rm -f plugins/gone.jar
+X plugins=$CASE/plugins $CASE/appc:$classes app.Once
+@expect contains GONE fired
+@expect contains GONE destroyed
+@expect contains SECOND ping=1
+@expect count 1 GONE fired
+
+@case disabled-plugin-is-suspended-not-unloaded
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class A extends AbstractPlugin {
+|   public String name() { return "base"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("BASE init"); }
+|   public void destroy() { System.out.println("BASE destroyed"); }
+| }
+F $CASE/p/B.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class B extends AbstractPlugin {
+|   public String name() { return "needs-base"; }
+|   public String[] requires() { return new String[] {"base"}; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("B init"); }
+| }
+C $CASE/ca $CASE/p/A.java
+C $CASE/cb $CASE/p/B.java
+E cd $CASE && mkdir -p mk/META-INF && printf 'base\n' > mk/META-INF/weavergirl-capabilities
+E cd $CASE && cp ca/*.class plugins/ 2>/dev/null; true
+J $CASE/plugins/weaver-girl-plugin-base-1.0.0.jar $CASE/ca p.A
+E cd $CASE && jar uf plugins/weaver-girl-plugin-base-1.0.0.jar -C mk META-INF
+J $CASE/plugins/b.jar $CASE/cb p.B
+X plugins=$CASE/plugins,disabledPlugins=base $classes app.App
+@expect absent BASE init
+@expect absent B init

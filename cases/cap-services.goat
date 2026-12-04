@@ -1,0 +1,88 @@
+# Plugin-to-plugin contracts: services published through the context, and their withdrawal.
+
+@case service-visible-to-dependent
+F $CASE/prod/svc/Clock.java
+| package svc;
+| public interface Clock { long now(); }
+F $CASE/prod/p/Prod.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class Prod extends AbstractPlugin {
+|   public String name() { return "clock-prod"; }
+|   public void init(PluginContext c) {
+|     c.registerService(svc.Clock.class, new svc.Clock() { public long now() { return 7L; } });
+|     System.out.println("PROD registered service");
+|   }
+| }
+F $CASE/cons/p/Cons.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginServices;
+| public class Cons extends AbstractPlugin {
+|   public String name() { return "clock-cons"; }
+|   public String[] depends() { return new String[] {"clock-prod"}; }
+|   public void init(PluginContext c) {
+|     java.util.List<svc.Clock> clocks = PluginServices.get(svc.Clock.class);
+|     System.out.println("CONS clocks=" + clocks.size() + " value=" + (clocks.isEmpty() ? -1 : clocks.get(0).now()));
+|   }
+| }
+E cd $CASE && mkdir -p fx && javac --release 8 -d fx prod/svc/Clock.java
+C $CASE/cp $CASE/prod/p/Prod.java +$CASE/fx
+C $CASE/cc $CASE/cons/p/Cons.java +$CASE/fx
+J $CASE/plugins/prod.jar $CASE/cp p.Prod
+P
+| plugin.name=clock-prod
+| plugin.version=1.0.0
+| plugin.exports=svc
+J $CASE/plugins/cons.jar $CASE/cc p.Cons
+P
+| plugin.name=clock-cons
+| plugin.version=1.0.0
+| plugin.depends=clock-prod
+E cd $CASE && jar uf plugins/prod.jar -C fx .
+X plugins=$CASE/plugins $classes app.App
+@expect contains PROD registered service
+@expect contains CONS clocks=1 value=7
+@expect contains APP ping=1
+
+@case listener-counts-events
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "listener"; }
+|   public void init(PluginContext c) {
+|     final int[] n = new int[1];
+|     c.registerEventListener(e -> { n[0]++; System.out.println("LISTENER got " + n[0] + " type=" + e.getType()); });
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/l.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains LISTENER got
+@expect contains APP ping=1
+
+@case exporter-receives-events
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.exporter.DataExporter;
+| public class P extends AbstractPlugin {
+|   public String name() { return "exporter"; }
+|   public void init(PluginContext c) {
+|     c.registerDataExporter(new DataExporter() {
+|       public String name() { return "my-exporter"; }
+|       public void export(com.github.cc11001100.weavergirl.api.event.InterceptorEvent e) {
+|         System.out.println("EXPORTER " + e.getType() + " " + e.getClassName());
+|       }
+|     });
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/e.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains EXPORTER

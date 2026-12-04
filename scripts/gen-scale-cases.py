@@ -245,13 +245,15 @@ __SCENES__
               String name = label + "|" + scene.substring(0, scene.indexOf('=')) + "|" + t + "|" + sink + "|" + k;
               Taint.openScope();
               try {
+                String flowLabel = label + "@" + scene.substring(0, scene.indexOf('=')) + "#" + k;
                 String v = "PAY" + k;
-                Taint.tag(v, label);
-                String d = transform(t, pre, v, label);
+                Taint.tag(v, flowLabel);
+                String d = transform(t, pre, v, flowLabel);
                 // Every transform must keep the flow somewhere in the result; concat slices it,
                 // the rest mark the whole result. hasSource covers both without insisting on a slice.
-                boolean marked = hasSource(d, label);
-                int n = findingCount(sink, d, label);
+                boolean marked = hasSource(d, flowLabel);
+                int n = findingCount(sink, d, flowLabel);
+
                 ok(marked && n >= 1, name);
               } catch (Throwable err) {
                 ok(false, name + "!" + err.getClass().getSimpleName());

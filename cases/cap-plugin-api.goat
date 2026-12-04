@@ -1,0 +1,88 @@
+# Plugin capabilities the isolation groups never drove: typed configuration, event governance,
+# call-site tracking and the custom-transformer escape, each on a live agent.
+
+@case typed-config
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "cfg"; }
+|   public void init(PluginContext c) {
+|     System.out.println("CFG bool=" + c.getConfigBoolean("flag", true));
+|     System.out.println("CFG int=" + c.getConfigInt("count", 5));
+|     System.out.println("CFG long=" + c.getConfigLong("size", 100L));
+|     System.out.println("CFG enum=" + c.getConfigEnum("mode", "a", "a", "b"));
+|     System.out.println("CFG all=" + c.getAllConfig().get("flag"));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/c.jar $CASE/c p.P
+X plugins=$CASE/plugins,flag=false,count=9,size=1000 $classes app.App
+@expect contains CFG bool=false
+@expect contains CFG int=9
+@expect contains CFG long=1000
+@expect contains CFG all=false
+
+@case event-transformer-governance
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.event.InterceptorEventPublisher;
+| public class P extends AbstractPlugin {
+|   public String name() { return "gov"; }
+|   public void init(PluginContext c) {
+|     c.registerEventTransformer(new com.github.cc11001100.weavergirl.api.event.InterceptorEventTransformer() {
+|       public String name() { return "drop-all"; }
+|       public com.github.cc11001100.weavergirl.api.event.InterceptorEvent transform(
+|           com.github.cc11001100.weavergirl.api.event.InterceptorEvent e) { return null; }
+|     });
+|     c.registerEventListener(e -> System.out.println("GOV listener saw " + e.getType()));
+|     InterceptorEventPublisher.getInstance().publish(
+|         com.github.cc11001100.weavergirl.api.event.InterceptorEvent.builder().type("handmade").build());
+|     System.out.println("GOV history=" + InterceptorEventPublisher.getInstance().getHistory().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/g.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect absent GOV listener saw handmade
+@expect contains GOV history=0
+
+@case call-site-tracking
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class P extends AbstractPlugin {
+|   public String name() { return "callsite"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").trackCallSite(true)
+|       .before(inv -> System.out.println("SITE caller=" + inv.getCallerClass().getName() + "." + inv.getCallerMethodName()))
+|       .build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SITE caller=app.App.main
+
+@case custom-transformer
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "xform"; }
+|   public void init(PluginContext c) {
+|     System.out.println("XFORM handle=" + (c.getInstrumentation() != null));
+|     c.registerTransformer((loader, name, redefined, domain, bytes) -> null).close();
+|     System.out.println("XFORM closed");
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/x.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains XFORM handle=true
+@expect contains XFORM closed
+@expect contains APP ping=1
