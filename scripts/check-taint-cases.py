@@ -55,7 +55,10 @@ REQUIRED = {
 
 REQUIRED_SCALE_GROUPS = ["scale-core", "scale-frames", "scale-sinks"]
 
-REQUIRED_CAPABILITY_GROUPS = ["cap-plugin-api", "cap-services", "cap-packaging", "cap-lifecycle"]
+REQUIRED_CAPABILITY_GROUPS = [
+    "cap-plugin-api", "cap-services", "cap-packaging", "cap-lifecycle",
+    "cap-observability", "cap-config", "cap-joins", "cap-endpoints", "cap-requirements",
+]
 
 REQUIRED_FRAMEWORKS = [
     "spring-mvc", "spring-jdbc", "spring-boot", "tomcat", "httpclient", "mybatis", "hikari",

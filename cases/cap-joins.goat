@@ -1,0 +1,85 @@
+# Join points the builder does not expose directly: constructors, via a raw pointcut.
+
+@case constructor-pointcut
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.matcher.*;
+| import com.github.cc11001100.weavergirl.api.pointcut.Pointcut;
+| import com.github.cc11001100.weavergirl.api.interceptor.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "ctor"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(new InterceptorDefinition(
+|         "ctor-def", new Pointcut(ClassMatcher.byName("app.Box"), MethodMatcher.byConstructor()),
+|         new Interceptor() { public void before(MethodInvocation inv) {
+|           System.out.println("CTOR new args=" + inv.getArguments().length); } }));
+|   }
+| }
+F $CASE/app/Box.java
+| package app;
+| public class Box {
+|   public Box() { System.out.println("BOX made"); }
+|   public static void main(String[] a) { new Box(); }
+| }
+C $CASE/c $CASE/p/P.java
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Box.java
+J $CASE/plugins/c.jar $CASE/c p.P
+X plugins=$CASE/plugins $CASE/appc:$classes app.Box
+@expect contains CTOR new args=0
+@expect contains BOX made
+
+@case call-site-tracking
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class P extends AbstractPlugin {
+|   public String name() { return "site"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").trackCallSite(true)
+|       .before(inv -> System.out.println("SITE caller=" + inv.getCallerClass().getName() + "." + inv.getCallerMethodName())).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SITE caller=app.App.main
+
+@case introduction-registrar-published
+# The introduction transformer is installed un-resettably and applied when a type is first defined,
+# so a type already loaded cannot gain an interface. This case pins that the registrar exists and
+# accepts a definition; the mixin itself needs a type defined after install, which the loader's
+# own unit tests cover.
+F $CASE/app/Stamped.java
+| package app;
+| public interface Stamped { String stamp(); }
+F $CASE/p/Delegate.java
+| package p;
+| public class Delegate implements app.Stamped { public String stamp() { return "stamped"; } }
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.introduction.*;
+| import com.github.cc11001100.weavergirl.api.matcher.ClassMatcher;
+| public class P extends AbstractPlugin {
+|   public String name() { return "intro"; }
+|   public void init(PluginContext c) {
+|     IntroductionRegistrar reg = IntroductionRegistrarHolder.get();
+|     System.out.println("INTRO registrar=" + (reg != null));
+|     if (reg != null) {
+|       System.out.println("INTRO name=" + reg.register(new IntroductionDefinition(
+|           "stamp", ClassMatcher.byName("app.Target"), app.Stamped.class, new Delegate())));
+|       System.out.println("INTRO unregistered=" + reg.unregister("stamp"));
+|     }
+|   }
+| }
+E cd $CASE && mkdir -p c2 && javac --release 8 -d c2 -cp $API app/Stamped.java
+C $CASE/c $CASE/p/P.java $CASE/p/Delegate.java +$CASE/c2
+J $CASE/plugins/i.jar $CASE/c p.P
+E cd $CASE && jar uf plugins/i.jar -C c2 .
+X plugins=$CASE/plugins $classes app.App
+@expect contains INTRO registrar=true
+@expect contains INTRO name=stamp
+@expect contains INTRO unregistered=true
+@expect contains APP ping=1

@@ -110,6 +110,11 @@ The full list is the file contents; this table is the shape of each group.
 | `cap-plugin-api` | 4 | typed configuration (`getConfigBoolean/Int/Long/Enum`, `getAllConfig`), event-transformer governance, call-site tracking, and the custom-transformer escape |
 | `cap-packaging` | 4 | every shipped capability jar: no `module-info.class`, has an SPI declaration, does not bundle the API, carries its capability marker |
 | `cap-lifecycle` | 3 | a jar added at runtime is loaded (known defect recorded), a removed jar unloads its plugin and drops its interceptors, a disabled requirement suspends its dependents |
+| `cap-observability` | 7 | health checks, metric sources, tag enrichers, resource attributes, span sinks and processors, alert rules and channels, sampling strategies reach the engine's registries |
+| `cap-config` | 4 | `classPresent`, typed config with defaults, the namespaced system-property precedence, and `getConfigEnum` membership |
+| `cap-joins` | 3 | a plugin-authored constructor pointcut, call-site tracking, and the introduction registrar (register and unregister) |
+| `cap-endpoints` | 4 | `/health`, `/ready` (ready only once an interceptor is registered), `/stats` counters, and no endpoint when no port is configured |
+| `cap-requirements` | 4 | a requires chain drops from the missing end, depends tolerates absence, the enabled allowlist, and a disabled capability's jar not being opened |
 
 Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
 adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the

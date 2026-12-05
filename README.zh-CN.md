@@ -104,6 +104,11 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `cap-plugin-api` | 4 | 类型化配置（`getConfigBoolean/Int/Long/Enum`、`getAllConfig`）、事件变换治理、call-site 追踪、自定义 transformer 逃逸口 |
 | `cap-packaging` | 4 | 每一个随包分发的 capability jar：无 `module-info.class`、有 SPI 声明、不夹带 API、带能力标记 |
 | `cap-lifecycle` | 3 | 运行中新增的 jar 被加载（记录已知缺陷）、删除 jar 卸载插件并移除拦截器、被禁用的依赖方进入挂起 |
+| `cap-observability` | 7 | 健康检查、指标源、标签增强、资源属性、span sink/processor、告警规则与通道、采样策略都能到达引擎注册表 |
+| `cap-config` | 4 | `classPresent`、带默认值的类型化配置、命名空间系统属性优先级、`getConfigEnum` 的成员校验 |
+| `cap-joins` | 3 | 插件自建构造器 pointcut、call-site 追踪、introduction 注册器（注册与注销） |
+| `cap-endpoints` | 4 | `/health`、`/ready`（仅在注册拦截器后 ready）、`/stats` 计数、未配端口则无端点 |
+| `cap-requirements` | 4 | requires 链从缺失端塌陷、depends 容忍缺失、enabled allowlist、被禁用的能力 jar 完全不被打开 |
 
 所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集

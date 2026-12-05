@@ -27,7 +27,10 @@ and asserts what it observed.
 
 ## Gaps, in priority order
 
-### P1 — plugin capabilities the range never exercises
+### P1 — plugin capabilities (now covered by `cap-*` groups)
+
+The table below was the audit; the groups named in the last column now drive each entry on a live
+agent, so a regression is caught. The remaining P2/P3 items follow.
 
 These are all public API on `PluginContext` / `AbstractPlugin` that no case drives. A product built
 on the base uses them, so a regression in any of them is currently invisible to the range.
@@ -85,6 +88,25 @@ The `/health`, `/ready`, `/stats`, `/metrics` endpoints are served by the `diagn
 when `diagnosticsPort` is set. No case configures it. A case should start a plugin, configure a
 port, and assert the endpoint reports the active plugin and transformation counters — this is the
 same net the upstream cross-JDK smoke uses, restated here so the range owns it too.
+
+## Implemented since the audit
+
+The audit's P1, the covered part of P2, P3's requirement chain, P4 and P5 are now real cases:
+
+| Group | Cases | Closes |
+|---|---|---|
+| `cap-services` | 3 | `registerService`/`PluginServices`, listeners, exporters |
+| `cap-plugin-api` | 4 | typed config, event governance, call-site tracking, custom transformer |
+| `cap-observability` | 7 | health checks, metric sources, tag enrichers, resource attributes, span sinks/processors, alert rules and channels, sampling strategies |
+| `cap-config` | 4 | `classPresent`, typed defaults, namespaced property precedence, `getConfigEnum` |
+| `cap-joins` | 3 | constructor pointcut, call-site tracking, introduction registrar |
+| `cap-endpoints` | 4 | `/health`, `/ready`, `/stats`, and no endpoint without a port |
+| `cap-requirements` | 4 | requires chain, depends tolerance, allowlist, disabled jar not opened |
+| `cap-packaging` | 4 | every jar: no `module-info`, has SPI, no bundled API, has its marker |
+| `cap-lifecycle` | 3 | hot add (defect pinned), removal unloads, disabled requirement suspends |
+
+Still open: `interceptField`/`interceptCatch` on their matching shape, `isTypeInitializer`, the
+`plugins=<dir>` shared-loader mode, and disable/enable round-tripping a suspended plugin.
 
 ## Findings the new cases produced
 

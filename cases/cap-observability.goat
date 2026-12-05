@@ -1,0 +1,172 @@
+# Observability extensions a product registers through the context. Each must reach the engine's
+# registry, so a regression that silently drops one is caught here.
+
+@case health-check-reaches-registry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.observability.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "health"; }
+|   public void init(PluginContext c) {
+|     c.registerHealthCheck(new HealthCheck() {
+|       public String name() { return "probe"; }
+|       public HealthCheckResult check() { return HealthCheckResult.down("unhealthy"); }
+|     });
+|     int n = 0;
+|     for (HealthCheck h : HealthChecks.getChecks()) { if (h.name().equals("probe")) n++; }
+|     System.out.println("HEALTH registered=" + n + " status=" + HealthChecks.getChecks().get(0).check().getStatus());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/h.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains HEALTH registered=1
+@expect contains APP ping=1
+
+@case metric-source-reaches-registry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.observability.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "metrics"; }
+|   public void init(PluginContext c) {
+|     c.registerMetricSource(new MetricSource() {
+|       public String name() { return "prod-source"; }
+|       public void collect(MetricCollector collector) { collector.counter("prod.calls", "calls", 3); }
+|     });
+|     System.out.println("METRIC sources=" + MetricSources.getSources().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/m.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains METRIC sources=1
+@expect contains APP ping=1
+
+@case tag-enricher-reaches-registry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.observability.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "tagger"; }
+|   public void init(PluginContext c) {
+|     c.registerTagEnricher(new TagEnricher() {
+|       public String name() { return "prod-tags"; }
+|       public java.util.Map<String, String> enrichTags(com.github.cc11001100.weavergirl.api.tracing.SpanContext s) {
+|         java.util.Map<String, String> m = new java.util.HashMap<String, String>();
+|         m.put("team", "prod");
+|         return m;
+|       }
+|     });
+|     System.out.println("TAG enrichers=" + TagEnrichers.getEnrichers().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/t.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains TAG enrichers=1
+@expect contains APP ping=1
+
+@case resource-attributes-reach-registry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.observability.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "attrs"; }
+|   public void init(PluginContext c) {
+|     c.registerResourceAttributes(new ResourceAttributeProvider() {
+|       public java.util.Map<String, String> resourceAttributes() {
+|         java.util.Map<String, String> m = new java.util.HashMap<String, String>();
+|         m.put("service.name", "prod-service");
+|         return m;
+|       }
+|     });
+|     System.out.println("ATTR attrs=" + ResourceAttributes.getAttributes().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/a.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ATTR attrs=1
+@expect contains APP ping=1
+
+@case span-sink-receives-spans
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.observability.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sink"; }
+|   public void init(PluginContext c) {
+|     c.registerSpanSink(new SpanSink() {
+|       public String name() { return "prod-sink"; }
+|       public void onSpanEnd(SpanRecord span) { System.out.println("SINK span=" + span.getOperationName()); }
+|     });
+|     c.registerSpanProcessor(new com.github.cc11001100.weavergirl.api.tracing.SpanProcessor() {
+|       public String name() { return "prod-proc"; }
+|       public com.github.cc11001100.weavergirl.api.tracing.SpanContext process(
+|           com.github.cc11001100.weavergirl.api.tracing.SpanContext s) { return s; }
+|     });
+|     System.out.println("SPAN sinks=" + SpanSinks.getSinks().size() + " procs=" + com.github.cc11001100.weavergirl.api.tracing.SpanProcessors.getProcessors().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SPAN sinks=1 procs=1
+@expect contains APP ping=1
+
+@case alert-rule-and-channel-fire
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| import com.github.cc11001100.weavergirl.api.alert.*;
+| public class P extends AbstractPlugin {
+|   public String name() { return "alert"; }
+|   public void init(PluginContext c) {
+|     c.registerAlertChannel(new AlertChannel() {
+|       public void onAlert(AlertEvent e) { System.out.println("ALERT fired=" + e.getRuleName() + " value=" + e.getActualValue()); }
+|     });
+|     c.registerAlertRule(AlertRule.builder().name("hi").type("threshold").metric("prod.latency")
+|         .operator("gt").threshold(10.0).windowMs(1000L).severity("warning").build());
+|     java.util.List<AlertEvent> events = AlertEngine.evaluate("prod.latency", 99.0);
+|     System.out.println("ALERT evaluated=" + events.size() + " rules=" + AlertEngine.getRules().size());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/al.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains ALERT fired=hi
+@expect contains ALERT evaluated=1
+@expect contains APP ping=1
+
+@case sampling-strategy-reaches-registry
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "sampler"; }
+|   public void init(PluginContext c) {
+|     c.registerSamplingStrategy(new com.github.cc11001100.weavergirl.api.sampling.SamplingStrategy() {
+|       public String name() { return "prod-sample"; }
+|       public boolean shouldSample() { return false; }
+|     });
+|     System.out.println("SAMPLE registered");
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/sa.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains SAMPLE registered
+@expect contains APP ping=1

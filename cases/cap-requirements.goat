@@ -1,0 +1,89 @@
+# Requirement chains at runtime: a plugin that requires another is left out when the requirement
+# is missing, and so is every plugin that requires it in turn.
+
+@case requires-chain-drops-whole-chain
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class A extends AbstractPlugin {
+|   public String name() { return "chain-a"; }
+|   public String[] requires() { return new String[] {"chain-b"}; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("CHAINA init"); }
+| }
+F $CASE/p2/B.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class B extends AbstractPlugin {
+|   public String name() { return "chain-b"; }
+|   public String[] requires() { return new String[] {"missing-leaf"}; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("CHAINB init"); }
+| }
+C $CASE/c1 $CASE/p1/A.java
+C $CASE/c2 $CASE/p2/B.java
+J $CASE/plugins/a.jar $CASE/c1 p1.A
+J $CASE/plugins/b.jar $CASE/c2 p2.B
+X plugins=$CASE/plugins $classes app.App
+@expect absent CHAINA init
+@expect absent CHAINB init
+@expect contains APP ping=1
+
+@case depends-tolerates-missing-stays-loaded
+F $CASE/p/A.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class A extends AbstractPlugin {
+|   public String name() { return "soft-dep"; }
+|   public String[] depends() { return new String[] {"ghost"}; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("SOFT loaded"); }
+| }
+C $CASE/c $CASE/p/A.java
+J $CASE/plugins/a.jar $CASE/c p.A
+X plugins=$CASE/plugins $classes app.App
+@expect contains SOFT loaded
+@expect contains APP ping=1
+
+@case enabled-allowlist-keeps-one-out
+F $CASE/p1/A.java
+| package p1;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class A extends AbstractPlugin {
+|   public String name() { return "keep"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("KEEP init"); }
+| }
+F $CASE/p2/B.java
+| package p2;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class B extends AbstractPlugin {
+|   public String name() { return "drop"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("DROP init"); }
+| }
+C $CASE/c1 $CASE/p1/A.java
+C $CASE/c2 $CASE/p2/B.java
+J $CASE/plugins/weaver-girl-plugin-keep-1.0.0.jar $CASE/c1 p1.A
+J $CASE/plugins/weaver-girl-plugin-drop-1.0.0.jar $CASE/c2 p2.B
+E cd $CASE && mkdir -p mk1/META-INF mk2/META-INF && printf 'keep\n' > mk1/META-INF/weavergirl-capabilities && printf 'drop\n' > mk2/META-INF/weavergirl-capabilities
+E cd $CASE && jar uf plugins/weaver-girl-plugin-keep-1.0.0.jar -C mk1 META-INF && jar uf plugins/weaver-girl-plugin-drop-1.0.0.jar -C mk2 META-INF
+X plugins=$CASE/plugins,enabledPlugins=keep $classes app.App
+@expect contains KEEP init
+@expect absent DROP init
+
+@case direct-disable-skips-interceptors
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class P extends AbstractPlugin {
+|   public String name() { return "disable-me"; }
+|   public void init(com.github.cc11001100.weavergirl.api.plugin.PluginContext c) { System.out.println("DISABLE init"); }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> System.out.println("DISABLE fired")).build());
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/weaver-girl-plugin-disableme-1.0.0.jar $CASE/c p.P
+E cd $CASE && mkdir -p mk/META-INF && printf 'disable-me\n' > mk/META-INF/weavergirl-capabilities
+E cd $CASE && jar uf plugins/weaver-girl-plugin-disableme-1.0.0.jar -C mk META-INF
+X plugins=$CASE/plugins,disabledPlugins=disable-me $classes app.App
+@expect contains Capability [disable-me] disabled
+@expect absent DISABLE init
+@expect absent DISABLE fired
+@expect contains APP ping=1

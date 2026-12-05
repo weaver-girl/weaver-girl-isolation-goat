@@ -1,0 +1,97 @@
+# Operator endpoints: the health probes a deployment gates on and the diagnostics counters an
+# operator reads. Each is served by a capability plugin when its port is configured.
+
+@case health-endpoint-reports-up
+F $CASE/app/Probe.java
+| package app;
+| public class Probe {
+|   public static void main(String[] a) throws Exception {
+|     Thread.sleep(1200);
+|     java.net.URL u = new java.net.URL("http://localhost:28471/health");
+|     java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+|     System.out.println("HEALTH status=" + c.getResponseCode());
+|     java.io.InputStream in = c.getInputStream();
+|     byte[] b = new byte[4096];
+|     int n = in.read(b);
+|     System.out.println("HEALTH body=" + new String(b, 0, n).replace(java.lang.Character.toString((char) 10), " "));
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-health-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Probe.java
+X plugins=$CASE/plugins,healthPort=28471 $CASE/appc:$classes app.Probe
+@expect contains HEALTH status=200
+@expect contains HEALTH body=
+
+@case readiness-endpoint-reports-ready
+# /ready answers 200 once an interceptor is registered and 503 before that, so a plugin that
+# registers one is what makes it ready.
+F $CASE/p/Ready.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| public class Ready extends AbstractPlugin {
+|   public String name() { return "ready-marker"; }
+|   public void registerInterceptors(com.github.cc11001100.weavergirl.api.registry.InterceptorRegistry r) {
+|     r.register(intercept("app.Target").method("ping").before(inv -> { }).build());
+|   }
+| }
+F $CASE/app/Probe.java
+| package app;
+| public class Probe {
+|   public static void main(String[] a) throws Exception {
+|     Thread.sleep(1200);
+|     java.net.URL u = new java.net.URL("http://localhost:28472/ready");
+|     java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+|     System.out.println("READY status=" + c.getResponseCode());
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-health-"*.jar plugins/
+C $CASE/c $CASE/p/Ready.java
+J $CASE/plugins/ready.jar $CASE/c p.Ready
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Probe.java
+X plugins=$CASE/plugins,healthPort=28472 $CASE/appc:$classes app.Probe
+@expect contains READY status=200
+
+@case stats-endpoint-reports-counter
+F $CASE/app/Probe.java
+| package app;
+| public class Probe {
+|   public static void main(String[] a) throws Exception {
+|     Target.ping();
+|     Thread.sleep(1200);
+|     java.net.URL u = new java.net.URL("http://localhost:28473/stats");
+|     java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+|     System.out.println("STATS status=" + c.getResponseCode());
+|     java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()));
+|     String line;
+|     while ((line = r.readLine()) != null) {
+|       if (line.contains("byteBuddyClassLoader") || line.contains("transformation")) {
+|         System.out.println("STATS field=" + line.trim().substring(0, Math.min(80, line.trim().length())));
+|       }
+|     }
+|   }
+| }
+E cd $CASE && mkdir -p plugins && cp "$(dirname "$AGENT")/plugins/weaver-girl-runtime-diagnostics-"*.jar plugins/
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc -cp $classes app/Probe.java
+X plugins=$CASE/plugins,diagnosticsPort=28473 $CASE/appc:$classes app.Probe
+@expect contains STATS status=200
+@expect contains STATS field=
+
+@case no-port-means-no-endpoint
+F $CASE/app/Probe.java
+| package app;
+| public class Probe {
+|   public static void main(String[] a) throws Exception {
+|     Thread.sleep(800);
+|     try {
+|       java.net.URL u = new java.net.URL("http://localhost:28474/health");
+|       java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+|       c.setConnectTimeout(500);
+|       System.out.println("NOPORT status=" + c.getResponseCode());
+|     } catch (Exception e) {
+|       System.out.println("NOPORT refused");
+|     }
+|   }
+| }
+E cd $CASE && mkdir -p appc && javac --release 8 -d appc app/Probe.java
+X plugins=$CASE/plugins $CASE/appc:$classes app.Probe
+@expect contains NOPORT refused

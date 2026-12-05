@@ -187,9 +187,17 @@ def do_run(where, case, agent_args, cp, main):
     case.exit = None
     agent_args = expand(agent_args, case, case.build)
     cp = expand(cp, case, case.build)
+    # A leading `sysprops=` segment carries -D properties to the JVM; the rest is the agent string.
+    jvm_props = []
+    if agent_args.startswith("sysprops="):
+        props, _, rest = agent_args[len("sysprops="):].partition(",")
+        for prop in props.split(";"):
+            if prop.strip():
+                jvm_props.append("-D" + prop.strip())
+        agent_args = rest
     try:
         r = subprocess.run(
-            ["java", f"-javaagent:{AGENT}={agent_args}", "-cp", cp, main],
+            ["java"] + jvm_props + [f"-javaagent:{AGENT}={agent_args}", "-cp", cp, main],
             capture_output=True, text=True, timeout=120, cwd=case.dir)
         out, err, case.exit = r.stdout, r.stderr, r.returncode
     except subprocess.TimeoutExpired as e:

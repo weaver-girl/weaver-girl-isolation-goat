@@ -81,7 +81,7 @@ LABELS = [
     "http.header:x-user", "http.header:referer", "http.header:x-forwarded-for",
     "http.cookie:sid", "http.cookie:token",
     "http.uri", "http.path", "http.query",
-    "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload-name",
+    "custom:body", "custom:json", "custom:xml", "custom:form-field", "custom:upload",
 ]
 
 # A scene is the place the value enters: the prefix is clean text the engine must not mark, and
@@ -153,6 +153,7 @@ def scale_source(points_expected, hash_expected):
     return """package scale;
 
 import com.github.cc11001100.weavergirl.api.taint.Taint;
+import com.github.cc11001100.weavergirl.api.taint.TaintBridge;
 import com.github.cc11001100.weavergirl.api.taint.TaintFindings;
 import com.github.cc11001100.weavergirl.api.taint.CommandExecutionSink;
 import com.github.cc11001100.weavergirl.api.taint.SqlExecutionSink;
@@ -216,22 +217,33 @@ __SCENES__
     }
   }
 
-  static int findingCount(String sink, String value, String label) {
-    InterceptorEventPublisher.getInstance().clearHistory();
-    if ("command".equals(sink)) {
-      CommandExecutionSink.observe(value);
-    } else if ("sql".equals(sink)) {
-      SqlExecutionSink.observe(value);
-    } else {
-      TaintPropagation.observeSink("template", value);
-    }
-    int n = 0;
-    for (InterceptorEvent e : InterceptorEventPublisher.getInstance().getHistory()) {
-      if (TaintFindings.EVENT_TYPE.equals(e.getType()) && label.equals(e.getAttributes().get("source"))) {
-        n++;
+  /**
+   * Count the findings one sink call emits for this label, through a freshly registered observer.
+   *
+   * <p>The event publisher's history is a process-wide ring another thread may be clearing at the
+   * same moment, so reading it back raced under a parallel run. A per-call observer sees exactly the
+   * findings this call produced and nothing else.
+   */
+  static int findingCount(String sink, String value, final String label) {
+    final int[] n = new int[1];
+    TaintBridge.SinkObserver observer = (source, kind, argument, start, end) -> {
+      if (label.equals(source)) {
+        n[0]++;
       }
+    };
+    TaintBridge.addObserver(observer);
+    try {
+      if ("command".equals(sink)) {
+        CommandExecutionSink.observe(value);
+      } else if ("sql".equals(sink)) {
+        SqlExecutionSink.observe(value);
+      } else {
+        TaintPropagation.observeSink("template", value);
+      }
+    } finally {
+      TaintBridge.removeObserver(observer);
     }
-    return n;
+    return n[0];
   }
 
   public static void main(String[] args) throws Exception {
@@ -246,7 +258,7 @@ __SCENES__
               Taint.openScope();
               try {
                 String flowLabel = label + "@" + scene.substring(0, scene.indexOf('=')) + "#" + k;
-                String v = "PAY" + k;
+                String v = "PAY" + k + "_" + name.hashCode();
                 Taint.tag(v, flowLabel);
                 String d = transform(t, pre, v, flowLabel);
                 // Every transform must keep the flow somewhere in the result; concat slices it,

@@ -1,0 +1,81 @@
+# Configuration resolution: the precedence chain, typed accessors with defaults, and
+# classPresent as the documented gate before instrumenting a library.
+
+@case class-present-and-absent
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "present"; }
+|   public void init(PluginContext c) {
+|     System.out.println("PRESENT app.Target=" + c.classPresent(getClass().getClassLoader(), "app.Target"));
+|     System.out.println("PRESENT no.such.Missing=" + c.classPresent(getClass().getClassLoader(), "no.such.Missing"));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/p.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains PRESENT app.Target=true
+@expect contains PRESENT no.such.Missing=false
+@expect contains APP ping=1
+
+@case config-defaults-when-unset
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "defaults"; }
+|   public void init(PluginContext c) {
+|     System.out.println("DEF str=" + c.getConfig("missing", "fallback"));
+|     System.out.println("DEF bool=" + c.getConfigBoolean("missing", true));
+|     System.out.println("DEF int=" + c.getConfigInt("missing", 7));
+|     System.out.println("DEF long=" + c.getConfigLong("missing", 8L));
+|     System.out.println("DEF null=" + c.getConfig("missing"));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/d.jar $CASE/c p.P
+X plugins=$CASE/plugins $classes app.App
+@expect contains DEF str=fallback
+@expect contains DEF bool=true
+@expect contains DEF int=7
+@expect contains DEF long=8
+@expect contains DEF null=null
+@expect contains APP ping=1
+
+@case namespaced-system-property-wins
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "scoped"; }
+|   public void init(PluginContext c) {
+|     System.out.println("SCOPED name=" + c.getPluginName() + " value=" + c.getConfig("mode", "none"));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/s.jar $CASE/c p.P
+X sysprops=weavergirl.plugin.scoped.mode=from-system-property,plugins=$CASE/plugins $classes app.App
+@expect contains SCOPED name=scoped value=from-system-property
+@expect contains APP ping=1
+
+@case config-enum-validates-membership
+F $CASE/p/P.java
+| package p;
+| import com.github.cc11001100.weavergirl.api.plugin.AbstractPlugin;
+| import com.github.cc11001100.weavergirl.api.plugin.PluginContext;
+| public class P extends AbstractPlugin {
+|   public String name() { return "enum"; }
+|   public void init(PluginContext c) {
+|     System.out.println("ENUM ok=" + c.getConfigEnum("mode", "a", "a", "b"));
+|     System.out.println("ENUM bad=" + c.getConfigEnum("mode", "a", "a", "b"));
+|   }
+| }
+C $CASE/c $CASE/p/P.java
+J $CASE/plugins/e.jar $CASE/c p.P
+X plugins=$CASE/plugins,mode=b $classes app.App
+@expect contains ENUM ok=b
+@expect contains APP ping=1
