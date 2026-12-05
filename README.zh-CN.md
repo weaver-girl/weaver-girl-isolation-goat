@@ -31,15 +31,16 @@ WEAVER_GIRL_API=/path/to/weaver-girl-api-1.0.0.jar scripts/run-goat.sh
 SKIP_BUILD=0 scripts/run-goat.sh
 ```
 
-依赖 bash、JDK（agent 产出 Java 8 字节码，可运行于 8+）以及 `jar`/`javac`。日志落在
-`target/goat/`。
+依赖 bash、JDK（agent 产出 Java 8 字节码，可运行于 8+）以及 `jar`/`javac`，还需要 `fw-*` 组编译所依据的
+框架 jar。这些取自本地 Maven 仓库（`~/.m2/repository`，用 `GOAT_M2` 覆盖）；构建 agent 会顺带填充，
+缺失某个框架 jar 时生成器会跳过它，而不是让整轮失败。日志落在 `target/goat/`。
 
 ## 场景
 
-隔离套件共 **284 个用例**，分 23 个组；污点套件是 **38 个纯字符串批次**，框架套件是 **234 个在 26 个真实框架内运行的批次**，规模套件是 **15 个循环用例**，
-合计 **113654 条独立数据流**、分 37 个 `taint-*` / `fw-*` / `scale-*` 组。
-
-能力套件新增 14 个用例，覆盖底座的公开插件 API 与打包契约；尚未覆盖的部分和新暴露的发现见 `ROADMAP.md`。
+共 **607 个用例**、69 个组。隔离套件 **284 个用例**分 23 个组；污点套件 **38 个纯字符串批次**；框架套件 **234 个批次**
+在 26 个真实框架内运行；规模套件 **15 个循环用例**；能力套件 **36 个用例**覆盖底座的公开插件 API、
+打包与生命周期契约——合计 **113654 条独立数据流**。其中污点、框架、规模、能力四类占 46 个组。
+尚未覆盖的部分和新暴露的发现见 `ROADMAP.md`。
 
 用例存放在 `cases/*.goat`，一个文件即一组。每个用例都是「在 agent 下启动一次应用 + 一组冲突产品」
 的 JVM 进程；加载器策略一旦破坏，至少会打破一条 `@expect`。完整用例列表以文件内容为准，下表只
@@ -110,7 +111,8 @@ SKIP_BUILD=0 scripts/run-goat.sh
 | `cap-endpoints` | 4 | `/health`、`/ready`（仅在注册拦截器后 ready）、`/stats` 计数、未配端口则无端点 |
 | `cap-requirements` | 4 | requires 链从缺失端塌陷、depends 容忍缺失、enabled allowlist、被禁用的能力 jar 完全不被打开 |
 
-所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X` 指令说明见其文件头），新增用例只需往
+所有用例都跑在 `scripts/goat.py` 上（`F`/`C`/`J`/`X`/`B` 指令说明见其文件头；`B` 运行一条分离命令，
+使用例能在 JVM 运行期间增删插件 jar，`X sysprops=` 负责传 `-D` 属性），新增用例只需往
 `.goat` 组里补一段 block。依赖 agent 构建结果（版本、字节码级别）的期望值在运行时计算；父优先包集
 则按字面断言，因为它*本身就是*被测策略。
 

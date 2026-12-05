@@ -34,18 +34,19 @@ WEAVER_GIRL_API=/path/to/weaver-girl-api-1.0.0.jar scripts/run-goat.sh
 SKIP_BUILD=0 scripts/run-goat.sh
 ```
 
-Requires bash, a JDK (the agent targets Java 8 bytecode and runs on 8+), and `jar`/`javac`.
-Logs land under `target/goat/`.
+Requires bash, a JDK (the agent targets Java 8 bytecode and runs on 8+), and `jar`/`javac`, plus the
+framework jars the `fw-*` groups compile against. Those come from the local Maven repository
+(`~/.m2/repository`, override with `GOAT_M2`); the agent build primes it, and a framework whose jar is
+missing is skipped by the generator rather than failing the run. Logs land under `target/goat/`.
 
 ## Scenarios
 
-The isolation suite is **284 cases** across 23 groups; the taint suite is **38 batches** of bare-string
-flows and the framework suite is **234 batches** of flows inside 26 real frameworks, and the scale suite is
-**15 loop cases**, together **113,654 independent flows** across 37 `taint-*` / `fw-*` / `scale-*`
-groups.
-
-The capability suite adds 14 cases over the base's public plugin API and packaging
-contracts. See `ROADMAP.md` for what is still uncovered and the findings new cases produced.
+**607 cases** in 69 groups. The isolation suite is **284 cases** across 23 groups; the taint suite is
+**38 batches** of bare-string flows; the framework suite is **234 batches** inside 26 real frameworks; the
+scale suite is **15 loop cases**; and the capability suite is **36 cases** over the base's public plugin
+API, packaging and lifecycle contracts — together **113,654 independent flows**. The taint, framework,
+scale and capability groups make up 46 of the groups. See `ROADMAP.md` for what is still uncovered and the
+findings new cases produced.
 
 The cases live in `cases/*.goat`, one file per group. Each case is one JVM launch of the application
 under the agent with a set of colliding products; a broken loader policy fails at least one `@expect`.
@@ -116,8 +117,9 @@ The full list is the file contents; this table is the shape of each group.
 | `cap-endpoints` | 4 | `/health`, `/ready` (ready only once an interceptor is registered), `/stats` counters, and no endpoint when no port is configured |
 | `cap-requirements` | 4 | a requires chain drops from the missing end, depends tolerates absence, the enabled allowlist, and a disabled capability's jar not being opened |
 
-Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X` directives described at its top), so
-adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
+Every case is driven by `scripts/goat.py` (`F`/`C`/`J`/`X`/`B` directives described at its top; `B`
+runs a detached command so a case can add or remove a plugin jar while the JVM runs, and `X sysprops=`
+passes `-D` properties), so adding a case means adding a file block to a `.goat` group. Expected outcomes that depend on the
 agent build (its version, its bytecode level) are computed at run time; the parent-first package set
 is asserted literally because it *is* the policy under test.
 
